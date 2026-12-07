@@ -1,15 +1,22 @@
 import { runMigrations } from '@/lib/services/migrationService';
 import { runSeeds } from '@/lib/services/seedService';
 import { noCache } from '@/lib/api-response';
+import { hasAuthUsers, requireCaller } from '@/lib/roles-server';
 
 /**
  * POST /ycode/api/setup/migrate
  *
  * Automatically runs pending Supabase migrations using Knex, if any
- * Then runs seed data
+ * Then runs seed data.
+ * Open during first-run setup; requires a signed-in user once a user exists.
  */
 export async function POST() {
   try {
+    if (await hasAuthUsers()) {
+      const caller = await requireCaller();
+      if ('status' in caller) return caller;
+    }
+
     const result = await runMigrations();
 
     if (!result.success) {
