@@ -2909,7 +2909,7 @@ const LayerItemImpl: React.FC<{
           const resolvedValue = resolveFieldValue(iconSrc, collectionLayerData, pageCollectionItemData, effectiveLayerDataMap);
           if (resolvedValue && typeof resolvedValue === 'string') {
             const asset = assetsById[resolvedValue] || getAsset(resolvedValue);
-            iconHtml = asset?.content || resolvedValue;
+            iconHtml = asset?.content || '';
           }
         }
       }
