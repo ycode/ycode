@@ -3,6 +3,7 @@ import 'server-only';
 import { cache } from 'react';
 import { unstable_cache } from 'next/cache';
 import { fetchHomepageOrThrow, fetchPageByPath, reassemblePageData, splitPageData } from '@/lib/page-fetcher';
+import { getSupabaseConfig } from '@/lib/supabase-server';
 import type { PageData, PaginationContext } from '@/lib/page-fetcher';
 
 /**
@@ -58,6 +59,10 @@ export const fetchPublishedPageWithLayers = cache(async (slugPath: string) => {
  * "Welcome to Ycode" screen; null means the site has no published homepage.
  */
 export const fetchPublishedHomepage = cache(async () => {
+  // Before setup there is no database to read, and `next build` prerenders `/`
+  // even then: show the welcome screen instead of failing the build.
+  if (!(await getSupabaseConfig())) return null;
+
   const tags = ['route-/', 'all-pages'];
   const opts = { tags, revalidate: false as const };
   const paginationContext: PaginationContext = { basePath: '/' };
