@@ -4,15 +4,22 @@ import { testSupabaseConnection } from '@/lib/supabase-server';
 import { testSupabaseDirectConnection } from '@/lib/knex-client';
 import { parseSupabaseConfig } from '@/lib/supabase-config-parser';
 import { noCache } from '@/lib/api-response';
+import { hasAuthUsers, requireManageMembers } from '@/lib/roles-server';
 import type { SupabaseConfig } from '@/types';
 
 /**
  * POST /ycode/api/setup/connect
  *
- * Test and store Supabase credentials (4 fields)
+ * Test and store Supabase credentials (4 fields).
+ * Open during first-run setup; requires owner or admin once a user exists.
  */
 export async function POST(request: NextRequest) {
   try {
+    if (await hasAuthUsers()) {
+      const result = await requireManageMembers();
+      if ('status' in result) return result;
+    }
+
     const body = await request.json();
     const { anon_key, service_role_key, connection_url, db_password, supabase_url } = body;
 
