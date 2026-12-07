@@ -1,16 +1,20 @@
 import { NextRequest } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase-server';
 import { noCache } from '@/lib/api-response';
-import { getCallerInfo, requireManageMembers } from '@/lib/roles-server';
+import { requireCaller, requireManageMembers } from '@/lib/roles-server';
 import { resolveRole, ASSIGNABLE_ROLES } from '@/lib/roles';
 
 /**
  * GET /ycode/api/auth/users
  *
  * List all users with their status (active or pending invite) and roles.
+ * Requires a signed-in user.
  */
 export async function GET(request: NextRequest) {
   try {
+    const caller = await requireCaller();
+    if ('status' in caller) return caller;
+
     const client = await getSupabaseAdmin();
     if (!client) {
       return noCache({ error: 'Supabase not configured' }, 500);
@@ -25,8 +29,6 @@ export async function GET(request: NextRequest) {
       console.error('[users] Error listing users:', error);
       return noCache({ error: error.message }, 500);
     }
-
-    const caller = await getCallerInfo();
 
     const activeUsers: Array<{
       id: string;
@@ -78,7 +80,7 @@ export async function GET(request: NextRequest) {
     }
 
     return noCache({
-      data: { activeUsers, pendingInvites, callerRole: caller?.role || null },
+      data: { activeUsers, pendingInvites, callerRole: caller.role },
     });
   } catch (error) {
     console.error('[users] Unexpected error:', error);
