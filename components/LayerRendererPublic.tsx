@@ -540,18 +540,38 @@ const LayerItem: React.FC<{
     ? (layer.settings?.htmlEmbed?.code || '<div>Add your custom code here</div>')
     : '';
 
-  // Handle HTML embed iframe initialization and auto-resizing
+    // Handle HTML embed iframe initialization and auto-resizing.
+  // The iframe is lazy-loaded: the browser may replace its blank document with a
+  // fresh one AFTER we wrote the embed into it, which erased the content and left
+  // a 0px-high empty iframe. So we (re)write whenever the current document lacks
+  // our marker (on mount, on every `load` event, and on a short interval), and we
+  // always measure the iframe's *current* document instead of a stale reference.
   useEffect(() => {
     if (layer.name !== 'htmlEmbed' || !htmlEmbedIframeRef.current) return;
 
     const iframe = htmlEmbedIframeRef.current;
-    const iframeDoc = iframe.contentDocument || iframe.contentWindow?.document;
+    const MARKER = 'data-ycode-embed';
+    let resizeObserver: ResizeObserver | null = null;
+    let observedBody: HTMLElement | null = null;
 
-    if (!iframeDoc) return;
+    const getDoc = () => iframe.contentDocument || iframe.contentWindow?.document || null;
 
-    // Create a complete HTML document inside iframe
-    iframeDoc.open();
-    iframeDoc.write(`
+    // Auto-resize iframe to match content height
+    const updateHeight = () => {
+      const doc = getDoc();
+      if (doc?.body) {
+        iframe.style.height = `${doc.body.scrollHeight}px`;
+      }
+    };
+
+    const ensureContent = () => {
+      const doc = getDoc();
+      if (!doc) return;
+
+      if (!doc.body || !doc.body.hasAttribute(MARKER)) {
+        // Create a complete HTML document inside iframe
+        doc.open();
+        doc.write(`
       <!DOCTYPE html>
       <html>
       <head>
@@ -565,35 +585,34 @@ const LayerItem: React.FC<{
           }
         </style>
       </head>
-      <body>
+      <body ${MARKER}="1">
         ${htmlEmbedCode}
       </body>
       </html>
     `);
-    iframeDoc.close();
-
-    // Auto-resize iframe to match content height
-    const updateHeight = () => {
-      if (iframeDoc.body) {
-        const height = iframeDoc.body.scrollHeight;
-        iframe.style.height = `${height}px`;
+        doc.close();
       }
+
+      // Watch for content size changes (re-bind if the document was replaced)
+      if (doc.body && doc.body !== observedBody) {
+        resizeObserver?.disconnect();
+        resizeObserver = new ResizeObserver(updateHeight);
+        resizeObserver.observe(doc.body);
+        observedBody = doc.body;
+      }
+
+      updateHeight();
     };
 
-    // Initial height update
-    updateHeight();
+    ensureContent();
+    iframe.addEventListener('load', ensureContent);
 
-    // Watch for content size changes
-    const resizeObserver = new ResizeObserver(updateHeight);
-    if (iframeDoc.body) {
-      resizeObserver.observe(iframeDoc.body);
-    }
-
-    // Fallback: Update height periodically for dynamic content
-    const interval = setInterval(updateHeight, 100);
+    // Fallback: re-check periodically (dynamic content + replaced documents)
+    const interval = setInterval(ensureContent, 100);
 
     return () => {
-      resizeObserver.disconnect();
+      iframe.removeEventListener('load', ensureContent);
+      resizeObserver?.disconnect();
       clearInterval(interval);
     };
   }, [htmlEmbedCode, layer.name]);
