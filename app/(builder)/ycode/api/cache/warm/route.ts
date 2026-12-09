@@ -15,7 +15,7 @@ import { warmRouteChain, verifyWarmChainSignature } from '@/lib/services/cacheSe
  * is required, so self-hosters get full warming out of the box.
  */
 
-// 50 parallel fetches with a 15s per-URL timeout comfortably fit a 60s budget.
+// A link stops starting fetches after 25s; with the 15s per-URL timeout it fits 60s.
 export const maxDuration = 60;
 
 export async function POST(request: NextRequest) {

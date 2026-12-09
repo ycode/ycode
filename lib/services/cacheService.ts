@@ -1,7 +1,8 @@
 import { revalidateTag, revalidatePath } from 'next/cache';
 import { invalidateByTag } from '@vercel/functions';
 import { buildRedirectsTag, GLOBAL_SETTINGS_TAG } from '@/lib/cache-tags';
-import { isCurrentWarmRun, orderRoutesForWarming } from '@/lib/cache-warm-utils';
+import { isCurrentWarmRun, orderRoutesForWarming, runPaced } from '@/lib/cache-warm-utils';
+import type { PacedRunOptions } from '@/lib/cache-warm-utils';
 import { getSettingByKey, setSetting } from '@/lib/repositories/settingsRepository';
 import { getSupabaseAdmin, getSupabaseConfig } from '@/lib/supabase-server';
 import { buildSlugPath, normalizeSlugSegment } from '@/lib/page-utils';
@@ -14,12 +15,20 @@ import type {
 } from '@/lib/services/localisationService';
 
 /**
- * Number of routes warmed per function invocation. All routes in a batch are
- * fetched in parallel, so the batch wall-time is roughly one URL's render
- * time. Sized to comfortably finish inside the warm endpoint's maxDuration
- * (with 50 parallel 15s-timeout fetches fitting in a 60s budget).
+ * Number of routes warmed per function invocation. At the WARM_PACING rate a
+ * full batch takes about the link's time budget; routes it doesn't reach are
+ * passed on to the next link.
  */
 const WARM_BATCH_SIZE = 50;
+
+/**
+ * Warm requests to just-invalidated pages get the stale copy back at once
+ * while the page re-renders in the background, so waiting on responses does
+ * not bound how many renders hit the database at once; pacing the starts
+ * does. The budget plus the 15s fetch timeout stays under 60s, the
+ * maxDuration of the warm endpoint and of the routes that call warmRoutes.
+ */
+const WARM_PACING: PacedRunOptions = { concurrency: 4, intervalMs: 500, budgetMs: 25_000 };
 
 /**
  * Overall safety cap on how many routes a single invalidation event will warm
@@ -701,14 +710,15 @@ async function isWarmRunStillCurrent(runId: string): Promise<boolean> {
   }
 }
 
-/** Fetch a batch of routes in parallel, swallowing per-route failures. */
-async function warmBatch(routes: string[], baseUrl: string): Promise<void> {
-  await Promise.allSettled(
-    routes.map((route) =>
-      fetch(`${baseUrl}/${route}`, {
-        signal: AbortSignal.timeout(15000),
-      }).catch(() => null),
-    ),
+/**
+ * Fetch a batch of routes at the WARM_PACING rate, swallowing per-route failures.
+ * @returns the routes not reached within the link's time budget
+ */
+async function warmBatch(routes: string[], baseUrl: string): Promise<string[]> {
+  return runPaced(routes, WARM_PACING, (route) =>
+    fetch(`${baseUrl}/${route}`, {
+      signal: AbortSignal.timeout(15000),
+    }),
   );
 }
 
@@ -846,9 +856,10 @@ export async function warmRouteChain(
     const { waitUntil } = await import('@vercel/functions');
     waitUntil(
       (async () => {
-        await warmBatch(batch, baseUrl);
-        if (remaining.length > 0) {
-          await scheduleWarmChain(baseUrl, remaining, alreadyWarmed + batch.length, runId);
+        const unreached = await warmBatch(batch, baseUrl);
+        const next = [...unreached, ...remaining];
+        if (next.length > 0) {
+          await scheduleWarmChain(baseUrl, next, alreadyWarmed + batch.length - unreached.length, runId);
         }
       })(),
     );
