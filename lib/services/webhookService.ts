@@ -14,7 +14,7 @@ import {
   type Webhook,
   type WebhookEventType,
 } from '@/lib/repositories/webhookRepository';
-import { safeFetch } from '@/lib/safe-fetch';
+import { parsePublicUrl, safeFetch } from '@/lib/safe-fetch';
 
 const WEBHOOK_TIMEOUT_MS = 10_000;
 const WEBHOOK_RESPONSE_MAX_BYTES = 4 * 1024;
@@ -64,8 +64,22 @@ export interface WebhookResponse {
 }
 
 /**
+ * Whether webhooks may target private or LAN addresses, e.g. an automation
+ * tool on the same Docker network. Off unless `ALLOW_PRIVATE_WEBHOOK_URLS=true`.
+ */
+export function allowsPrivateWebhookUrls(): boolean {
+  return process.env.ALLOW_PRIVATE_WEBHOOK_URLS === 'true';
+}
+
+/** Parse a webhook URL that may be saved and called, or null when it is not allowed. */
+export function parseWebhookUrl(url: string): URL | null {
+  return parsePublicUrl(url, allowsPrivateWebhookUrls());
+}
+
+/**
  * POST a JSON payload to a webhook URL. Only public http(s) targets are
- * reached; throws on blocked targets, timeouts and network errors.
+ * reached unless private addresses are allowed (see {@link allowsPrivateWebhookUrls});
+ * throws on blocked targets, timeouts and network errors.
  */
 export async function postWebhook(
   url: string,
@@ -79,6 +93,7 @@ export async function postWebhook(
     timeoutMs: WEBHOOK_TIMEOUT_MS,
     maxBytes: WEBHOOK_RESPONSE_MAX_BYTES,
     truncate: true,
+    allowPrivateNetwork: allowsPrivateWebhookUrls(),
   });
   return { status: response.status, ok: response.ok, body: response.text() };
 }

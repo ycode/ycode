@@ -6,7 +6,7 @@ import {
   type CreateWebhookData,
   type WebhookEventType,
 } from '@/lib/repositories/webhookRepository';
-import { parsePublicUrl } from '@/lib/safe-fetch';
+import { parseWebhookUrl } from '@/lib/services/webhookService';
 
 /**
  * GET /ycode/api/webhooks
@@ -51,7 +51,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (!parsePublicUrl(url.trim())) {
+    if (!parseWebhookUrl(url.trim())) {
       return NextResponse.json(
         { error: 'Webhook URL must be a public http(s) address' },
         { status: 400 }

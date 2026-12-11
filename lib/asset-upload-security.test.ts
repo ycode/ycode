@@ -23,7 +23,7 @@ test('allowed asset types are kept', () => {
 });
 
 test('active or unknown types are rejected', () => {
-  for (const type of ['text/html', 'application/xhtml+xml', 'text/xml', 'application/xml', 'application/javascript', 'text/javascript', 'application/json', 'image/x-icon']) {
+  for (const type of ['text/html', 'application/xhtml+xml', 'text/xml', 'application/xml', 'application/javascript', 'text/javascript', 'application/json', 'image/heic']) {
     assert.equal(resolveUploadMimeType(type, 'file.png'), null, type);
   }
 });
@@ -88,4 +88,10 @@ test('documents and unknown types are sandboxed downloads', () => {
     assert.equal(headers['X-Content-Type-Options'], 'nosniff');
   }
   assert.equal(getAssetSecurityHeaders('text/html', 'a"b.html')['Content-Disposition'], 'attachment');
+});
+
+test('resolveUploadMimeType accepts .ico favicons', () => {
+  assert.equal(resolveUploadMimeType('image/x-icon', 'favicon.ico'), 'image/x-icon');
+  assert.equal(resolveUploadMimeType('image/vnd.microsoft.icon', 'favicon.ico'), 'image/vnd.microsoft.icon');
+  assert.equal(resolveUploadMimeType('application/octet-stream', 'favicon.ico'), 'image/x-icon');
 });

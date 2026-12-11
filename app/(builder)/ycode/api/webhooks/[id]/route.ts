@@ -8,8 +8,7 @@ import {
   markWebhookTriggered,
   type UpdateWebhookData,
 } from '@/lib/repositories/webhookRepository';
-import { parsePublicUrl } from '@/lib/safe-fetch';
-import { generateWebhookSignature, postWebhook } from '@/lib/services/webhookService';
+import { generateWebhookSignature, parseWebhookUrl, postWebhook } from '@/lib/services/webhookService';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -74,7 +73,7 @@ export async function PUT(
     if (body.secret !== undefined) updates.secret = body.secret;
 
     // Validate URL if provided
-    if (updates.url && !parsePublicUrl(updates.url)) {
+    if (updates.url && !parseWebhookUrl(updates.url)) {
       return NextResponse.json(
         { error: 'Webhook URL must be a public http(s) address' },
         { status: 400 }

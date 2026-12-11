@@ -79,6 +79,8 @@ export interface SafeFetchOptions {
   maxRedirects?: number;
   /** Return the first `maxBytes` of an oversized body instead of failing. */
   truncate?: boolean;
+  /** Also reach private, loopback and LAN addresses (explicit operator opt-in only). */
+  allowPrivateNetwork?: boolean;
 }
 
 export interface SafeFetchResponse {
@@ -161,9 +163,10 @@ export function isAllowedHostname(hostname: string): boolean {
 
 /**
  * Parse a URL that may be fetched: http(s) only, no embedded credentials and
- * an allowed hostname (see {@link isAllowedHostname}). Returns null otherwise.
+ * an allowed hostname (see {@link isAllowedHostname}) unless
+ * `allowPrivateNetwork` is set. Returns null otherwise.
  */
-export function parsePublicUrl(input: string | URL): URL | null {
+export function parsePublicUrl(input: string | URL, allowPrivateNetwork = false): URL | null {
   let url: URL;
   try {
     url = new URL(input);
@@ -172,7 +175,7 @@ export function parsePublicUrl(input: string | URL): URL | null {
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
   if (url.username || url.password) return null;
-  if (!isAllowedHostname(url.hostname)) return null;
+  if (!allowPrivateNetwork && !isAllowedHostname(url.hostname)) return null;
   return url;
 }
 
@@ -186,11 +189,15 @@ function rejectOnAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> 
 }
 
 /** Resolve a hostname and require every address to be public; returns the one to connect to. */
-async function resolvePublicAddress(hostname: string, signal: AbortSignal): Promise<LookupAddress> {
+async function resolvePublicAddress(
+  hostname: string,
+  signal: AbortSignal,
+  allowPrivateNetwork: boolean
+): Promise<LookupAddress> {
   const host = normalizeHost(hostname);
   const family = isIP(host);
   if (family) {
-    if (isSpecialUseIp(host)) throw new BlockedUrlError();
+    if (!allowPrivateNetwork && isSpecialUseIp(host)) throw new BlockedUrlError();
     return { address: host, family };
   }
 
@@ -201,7 +208,7 @@ async function resolvePublicAddress(hostname: string, signal: AbortSignal): Prom
     if (signal.aborted) throw error;
     throw new Error(`Could not resolve ${host}`);
   }
-  if (addresses.length === 0 || addresses.some(({ address }) => isSpecialUseIp(address))) {
+  if (addresses.length === 0 || (!allowPrivateNetwork && addresses.some(({ address }) => isSpecialUseIp(address)))) {
     throw new BlockedUrlError();
   }
   return addresses[0];
@@ -325,7 +332,8 @@ export async function safeFetch(input: string | URL, options: SafeFetchOptions =
   const maxRedirects = options.maxRedirects ?? DEFAULT_MAX_REDIRECTS;
   const signal = AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
 
-  let url = parsePublicUrl(input);
+  const allowPrivateNetwork = options.allowPrivateNetwork ?? false;
+  let url = parsePublicUrl(input, allowPrivateNetwork);
   if (!url) throw new BlockedUrlError();
 
   let method = (options.method || 'GET').toUpperCase();
@@ -335,7 +343,7 @@ export async function safeFetch(input: string | URL, options: SafeFetchOptions =
 
   try {
     for (let hop = 0; ; hop++) {
-      const target = await resolvePublicAddress(url.hostname, signal);
+      const target = await resolvePublicAddress(url.hostname, signal, allowPrivateNetwork);
       const res = await sendRequest(url, target, {
         method,
         headers,
@@ -350,7 +358,7 @@ export async function safeFetch(input: string | URL, options: SafeFetchOptions =
       if (hop < maxRedirects && REDIRECT_STATUSES.has(res.status) && location) {
         let next: URL | null = null;
         try {
-          next = parsePublicUrl(new URL(location, url));
+          next = parsePublicUrl(new URL(location, url), allowPrivateNetwork);
         } catch {
           next = null;
         }

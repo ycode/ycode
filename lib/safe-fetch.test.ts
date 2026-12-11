@@ -113,3 +113,11 @@ test('safeFetch refuses blocked targets before connecting', async () => {
     await assert.rejects(safeFetch(url), BlockedUrlError, url);
   }
 });
+
+test('parsePublicUrl accepts private hosts only when explicitly allowed', () => {
+  assert.equal(parsePublicUrl('http://n8n:5678/webhook'), null);
+  assert.equal(parsePublicUrl('http://n8n:5678/webhook', true)?.host, 'n8n:5678');
+  assert.equal(parsePublicUrl('http://192.168.1.10/hook', true)?.hostname, '192.168.1.10');
+  assert.equal(parsePublicUrl('ftp://n8n/hook', true), null);
+  assert.equal(parsePublicUrl('http://user:pass@n8n/hook', true), null);
+});

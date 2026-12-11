@@ -157,6 +157,8 @@ function extensionFromMime(mime: string): string {
     'image/avif': 'avif',
     'image/bmp': 'bmp',
     'image/tiff': 'tiff',
+    'image/x-icon': 'ico',
+    'image/vnd.microsoft.icon': 'ico',
   };
   return map[mime] || 'png';
 }

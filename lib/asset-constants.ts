@@ -41,6 +41,8 @@ export const ALLOWED_MIME_TYPES: Record<AssetCategory, string[]> = {
     'image/avif',
     'image/bmp',
     'image/tiff',
+    'image/x-icon',
+    'image/vnd.microsoft.icon',
   ],
   videos: [
     'video/mp4',
@@ -88,6 +90,7 @@ export const ASSET_EXTENSION_MIME_TYPES: Record<string, string> = {
   bmp: 'image/bmp',
   tif: 'image/tiff',
   tiff: 'image/tiff',
+  ico: 'image/x-icon',
   svg: 'image/svg+xml',
   mp4: 'video/mp4',
   m4v: 'video/mp4',
