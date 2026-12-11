@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { getMinRoleForApiRoute, matchesRoutePattern } from './api-route-roles';
+import { getMinRoleForApiRoute, getMinRoleForCollectionUpdate, matchesRoutePattern } from './api-route-roles';
 import { canManageMembers, hasMinRole } from './roles';
 
 test('hasMinRole follows owner > admin > designer > editor', () => {
@@ -93,4 +93,19 @@ test('content editing stays open to editors', () => {
   assert.equal(getMinRoleForApiRoute('/ycode/api/collections/1/items/2', 'PUT'), null);
   assert.equal(getMinRoleForApiRoute('/ycode/api/collections/items/batch', 'POST'), null);
   assert.equal(getMinRoleForApiRoute('/ycode/api/profile/name', 'PUT'), null);
+});
+
+test('editors can sort collections and manage asset folders', () => {
+  assert.equal(getMinRoleForApiRoute('/ycode/api/collections/1', 'PUT'), null);
+  assert.equal(getMinRoleForApiRoute('/ycode/api/collections/1', 'DELETE'), 'designer');
+  assert.equal(getMinRoleForApiRoute('/ycode/api/asset-folders', 'POST'), null);
+  assert.equal(getMinRoleForApiRoute('/ycode/api/asset-folders/1', 'PUT'), null);
+});
+
+test('getMinRoleForCollectionUpdate only lets the sort order through', () => {
+  assert.equal(getMinRoleForCollectionUpdate({ sorting: { field: 'name', direction: 'asc' } }), null);
+  assert.equal(getMinRoleForCollectionUpdate({ sorting: null, name: 'Posts' }), 'designer');
+  assert.equal(getMinRoleForCollectionUpdate({ name: 'Posts' }), 'designer');
+  assert.equal(getMinRoleForCollectionUpdate(null), 'designer');
+  assert.equal(getMinRoleForCollectionUpdate([]), 'designer');
 });

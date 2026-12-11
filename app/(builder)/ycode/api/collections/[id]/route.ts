@@ -3,6 +3,8 @@ import { getCollectionById, updateCollection, deleteCollection } from '@/lib/rep
 import { getItemsByCollectionId } from '@/lib/repositories/collectionItemRepository';
 import { deleteTranslationsInBulk } from '@/lib/repositories/translationRepository';
 import { noCache } from '@/lib/api-response';
+import { getMinRoleForCollectionUpdate } from '@/lib/api-route-roles';
+import { requireMinRole } from '@/lib/roles-server';
 
 // Disable caching for this route
 export const dynamic = 'force-dynamic';
@@ -48,6 +50,12 @@ export async function PUT(
     const { id } = await params;
 
     const body = await request.json();
+
+    const minRole = getMinRoleForCollectionUpdate(body);
+    if (minRole) {
+      const caller = await requireMinRole(minRole);
+      if ('status' in caller) return caller;
+    }
 
     // Always update draft version in the builder
     const collection = await updateCollection(id, body, false);

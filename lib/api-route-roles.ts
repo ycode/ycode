@@ -45,7 +45,6 @@ const API_ROUTE_ROLE_RULES: readonly ApiRouteRoleRule[] = [
   { pattern: '/ycode/api/settings/*', methods: WRITE, minRole: 'designer' },
 
   // Site structure and design
-  { pattern: '/ycode/api/asset-folders/*', methods: WRITE, minRole: 'designer' },
   { pattern: '/ycode/api/cache/clear-all', methods: ['POST'], minRole: 'designer' },
   { pattern: '/ycode/api/color-variables/*', methods: WRITE, minRole: 'designer' },
   { pattern: '/ycode/api/components/*', methods: WRITE, minRole: 'designer' },
@@ -60,9 +59,9 @@ const API_ROUTE_ROLE_RULES: readonly ApiRouteRoleRule[] = [
   { pattern: '/ycode/api/pages/:id/duplicate', methods: ['POST'], minRole: 'designer' },
   { pattern: '/ycode/api/revert', methods: ['POST'], minRole: 'designer' },
 
-  // CMS schema (items stay open to editors)
+  // CMS schema (items stay open to editors; collection PUT checks its body, see getMinRoleForCollectionUpdate)
   { pattern: '/ycode/api/collections', methods: ['POST'], minRole: 'designer' },
-  { pattern: '/ycode/api/collections/:id', methods: ['PUT', 'DELETE'], minRole: 'designer' },
+  { pattern: '/ycode/api/collections/:id', methods: ['DELETE'], minRole: 'designer' },
   { pattern: '/ycode/api/collections/:id/fields/*', methods: WRITE, minRole: 'designer' },
   { pattern: '/ycode/api/collections/:id/import', methods: ['POST'], minRole: 'designer' },
   { pattern: '/ycode/api/collections/import/process', methods: ['POST'], minRole: 'designer' },
@@ -97,6 +96,20 @@ export function matchesRoutePattern(pathname: string, pattern: string): boolean 
   return fixedSegments.every((segment, index) => (
     segment.startsWith(':') || segment === pathSegments[index]
   ));
+}
+
+/** Collection settings editors may change from the CMS (sort order). */
+const EDITOR_COLLECTION_UPDATE_KEYS = new Set(['sorting']);
+
+/**
+ * Minimum role for a collection update body: any field beyond the sort order
+ * changes the schema and needs a designer.
+ */
+export function getMinRoleForCollectionUpdate(body: unknown): UserRole | null {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return 'designer';
+  const keys = Object.keys(body);
+  if (keys.length === 0) return null;
+  return keys.every((key) => EDITOR_COLLECTION_UPDATE_KEYS.has(key)) ? null : 'designer';
 }
 
 /**
