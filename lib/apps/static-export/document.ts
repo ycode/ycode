@@ -15,6 +15,7 @@ import { htmlDirFromLang } from '@/lib/html-lang'
 import type { HreflangAlternate } from '@/lib/hreflang-utils'
 import { getEffectiveApplyStyle } from '@/lib/animation-utils'
 import { buildYcodeHtmlComments } from '@/lib/ycode-html-comment'
+import { escapeStyleContent } from '@/lib/escape-html'
 
 import type { Layer, Page, PageFolder } from '@/types'
 
@@ -724,7 +725,7 @@ export function buildDocument({
   }
 
   const css = [fontsCss, colorVariablesCss, publishedCss].filter(Boolean).join('\n')
-  if (css) head.push(`<style>${css}</style>`)
+  if (css) head.push(`<style>${escapeStyleContent(css)}</style>`)
 
   if (includeSwiper) {
     head.push(`<link rel="stylesheet" href="${SWIPER_CSS_PATH}" />`)
