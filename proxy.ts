@@ -1,6 +1,8 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { getMinRoleForApiRoute } from '@/lib/api-route-roles';
+import { hasMinRole, resolveRole } from '@/lib/roles';
 import { applySecurityHeaders } from '@/lib/security-headers-server';
 import { getSupabaseConfig } from '@/lib/supabase-server';
 import { prefetchYcodePublishedAt } from '@/lib/ycode-html-comment';
@@ -71,8 +73,8 @@ function isPublicApiRoute(pathname: string, method: string, searchParams: URLSea
 }
 
 /**
- * Verify Supabase session for protected API routes.
- * Returns a 401 response if not authenticated, or null to continue.
+ * Verify Supabase session and member role for protected API routes.
+ * Returns a 401/403 response when denied, or null to continue.
  */
 async function verifyApiAuth(request: NextRequest): Promise<NextResponse | null> {
   if (isPublicApiRoute(request.nextUrl.pathname, request.method, request.nextUrl.searchParams)) {
@@ -115,6 +117,14 @@ async function verifyApiAuth(request: NextRequest): Promise<NextResponse | null>
     return NextResponse.json(
       { error: 'Not authenticated' },
       { status: 401 }
+    );
+  }
+
+  const minRole = getMinRoleForApiRoute(request.nextUrl.pathname, request.method);
+  if (minRole && !hasMinRole(resolveRole(user.app_metadata?.role as string | undefined), minRole)) {
+    return NextResponse.json(
+      { error: 'Insufficient permissions' },
+      { status: 403 }
     );
   }
 

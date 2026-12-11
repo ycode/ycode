@@ -9,6 +9,7 @@ import SliderInitializer from '@/components/SliderInitializer';
 import YcodeBadge from '@/components/YcodeBadge';
 import { unstable_cache } from 'next/cache';
 import { resolveCustomCodePlaceholders } from '@/lib/resolve-cms-variables';
+import { escapeStyleContent } from '@/lib/escape-html';
 import { generateInitialAnimationCSS, type HiddenLayerInfo } from '@/lib/animation-utils';
 import { buildCustomFontsCss, buildFontClassesCss, fetchGoogleFontsCss, getCustomFontPreloads, getGoogleFontLinks } from '@/lib/font-utils';
 import type { FontPreload } from '@/lib/font-utils';
@@ -803,7 +804,7 @@ export default async function PageRenderer({
       ) : (
         <style
           id="ycode-styles"
-          dangerouslySetInnerHTML={{ __html: generatedCss }}
+          dangerouslySetInnerHTML={{ __html: escapeStyleContent(generatedCss) }}
         />
       ))}
 
@@ -811,7 +812,7 @@ export default async function PageRenderer({
       {colorVariablesCss && (
         <style
           id="ycode-color-vars"
-          dangerouslySetInnerHTML={{ __html: colorVariablesCss }}
+          dangerouslySetInnerHTML={{ __html: escapeStyleContent(colorVariablesCss) }}
         />
       )}
 
@@ -837,7 +838,7 @@ export default async function PageRenderer({
       {googleFontsInlinedCss ? (
         <style
           id="ycode-google-fonts"
-          dangerouslySetInnerHTML={{ __html: googleFontsInlinedCss }}
+          dangerouslySetInnerHTML={{ __html: escapeStyleContent(googleFontsInlinedCss) }}
         />
       ) : (
         googleFontLinkUrls.map((url, i) => (
@@ -868,7 +869,7 @@ export default async function PageRenderer({
       {fontsCss && (
         <style
           id="ycode-fonts"
-          dangerouslySetInnerHTML={{ __html: fontsCss }}
+          dangerouslySetInnerHTML={{ __html: escapeStyleContent(fontsCss) }}
         />
       )}
 

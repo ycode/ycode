@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { runMigrations } from '@/lib/services/migrationService';
 import { runSeeds } from '@/lib/services/seedService';
+import { requireMinRole } from '@/lib/roles-server';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -9,9 +10,12 @@ export const revalidate = 0;
  * POST /ycode/api/devtools/run-migrations
  *
  * Run all pending database migrations and seed data.
- * Authentication enforced by proxy.
+ * Owner only.
  */
 export async function POST() {
+  const caller = await requireMinRole('owner');
+  if ('status' in caller) return caller;
+
   try {
     console.log('[POST /ycode/api/devtools/run-migrations] Starting migrations...');
 
