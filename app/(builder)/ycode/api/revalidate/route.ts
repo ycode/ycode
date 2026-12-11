@@ -2,14 +2,14 @@ import { revalidateTag } from 'next/cache';
 import { invalidateByTag } from '@vercel/functions';
 import { NextRequest, NextResponse } from 'next/server';
 import { noCache } from '@/lib/api-response';
+import { secretsMatch } from '@/lib/secret-auth';
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     const { tag, secret } = body;
 
-    // Verify secret token
-    if (secret !== process.env.REVALIDATE_SECRET) {
+    if (!secretsMatch(secret, process.env.REVALIDATE_SECRET)) {
       return noCache(
         { error: 'Invalid secret' },
         401
