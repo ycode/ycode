@@ -25,6 +25,7 @@ import { getDynamicTextContent, getImageUrlFromVariable, getVideoUrlFromVariable
 import { applyGridSpanBindings } from '@/lib/grid-span-binding-utils';
 import { getTranslatedAssetId, getTranslatedText } from '@/lib/locale-runtime';
 import { isValidLinkSettings, generateLinkHref, resolveLinkAttrs, isLinkAtCollectionBoundary, isLinkToCurrentPage, type LinkResolutionContext, type ResolvedAsset } from '@/lib/link-utils';
+import { getFormSubmissionId } from '@/lib/form-notification-utils';
 import { DEFAULT_ASSETS, buildImageSizes, generateImageSrcset, getOptimizedImageUrl, getSvgAspectRatioStyle, parseImageDimension } from '@/lib/asset-utils';
 import { resolveInlineVariablesFromData } from '@/lib/inline-variables';
 import { getPaginationLayerKind, paginationTextVariableToTemplate, resolvePaginationTextVariable } from '@/lib/pagination-text-utils';
@@ -1335,12 +1336,14 @@ const LayerItem: React.FC<{
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              form_id: formId || 'unnamed-form',
+              form_id: getFormSubmissionId(formId),
               payload,
               metadata: {
                 page_url: typeof window !== 'undefined' ? window.location.href : undefined,
               },
-              email: formSettings?.email_notification,
+              page_id: pageId || undefined,
+              layer_id: layer.id,
+              published: isPublished,
             }),
           });
 
