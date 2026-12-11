@@ -27,7 +27,7 @@ import { findAssetsByFilenames } from '@/lib/repositories/assetRepository';
 import { generateCollectionItemContentHash } from '@/lib/hash-utils';
 import { noCache } from '@/lib/api-response';
 import { getSupabaseAdmin } from '@/lib/supabase-server';
-import { MAX_UPLOAD_FILE_SIZE, STORAGE_BUCKET } from '@/lib/asset-constants';
+import { MAX_UPLOAD_FILE_SIZE, STORAGE_BUCKET, isGeneratedStoragePath } from '@/lib/asset-constants';
 import { safeFetch } from '@/lib/safe-fetch';
 import { randomUUID } from 'crypto';
 import type { CollectionField } from '@/types';
@@ -297,6 +297,10 @@ export async function POST(request: NextRequest) {
 
     if (!importId) {
       return noCache({ error: 'importId is required' }, 400);
+    }
+
+    if (batchStoragePath !== undefined && (typeof batchStoragePath !== 'string' || !isGeneratedStoragePath(batchStoragePath))) {
+      return noCache({ error: 'Invalid batchStoragePath' }, 400);
     }
 
     let importJob = await getImportById(importId);
@@ -614,7 +618,7 @@ export async function POST(request: NextRequest) {
       await completeImport(importJob.id, processedCount, failedCount, errors);
 
       // Clean up the CSV file from storage
-      if (csvMeta?.storage_path) {
+      if (csvMeta?.storage_path && isGeneratedStoragePath(csvMeta.storage_path)) {
         try {
           const supabase = supabaseForCleanup || await getSupabaseAdmin();
           if (supabase) {

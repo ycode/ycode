@@ -129,6 +129,7 @@ export function getSvgIntrinsicSize(
 import type { Asset, AssetCategory, AssetCategoryFilter, Layer, Component, ComponentVariable } from '@/types';
 import {
   ASSET_CATEGORIES,
+  ASSET_EXTENSION_MIME_TYPES,
   ALLOWED_MIME_TYPES,
   DEFAULT_ASSETS,
   getAcceptString,
@@ -164,29 +165,56 @@ export function isAssetOfType(
   return ALLOWED_MIME_TYPES[category].includes(mimeType);
 }
 
+/** Lowercased MIME type without parameters (`Image/SVG+XML; charset=utf-8` → `image/svg+xml`). */
+export function normalizeMimeType(mimeType: string | null | undefined): string {
+  return (mimeType || '').split(';')[0].trim().toLowerCase();
+}
+
+const ALLOWED_ASSET_MIME_TYPES = new Set(Object.values(ALLOWED_MIME_TYPES).flat());
+const GENERIC_MIME_TYPES = new Set(['', 'application/octet-stream', 'binary/octet-stream']);
+
 /**
- * Validate a MIME type against a category.
- * Returns an error message if invalid, or null if valid.
+ * Resolve the MIME type to store for an uploaded file. Types from
+ * `ALLOWED_MIME_TYPES` are kept; generic ones are inferred from the file
+ * extension. Returns null for anything else (HTML, XML, scripts, …).
+ */
+export function resolveUploadMimeType(
+  mimeType: string | null | undefined,
+  filename?: string | null
+): string | null {
+  const normalized = normalizeMimeType(mimeType);
+  if (ALLOWED_ASSET_MIME_TYPES.has(normalized)) return normalized;
+  if (!GENERIC_MIME_TYPES.has(normalized) || !filename?.includes('.')) return null;
+  const extension = filename.split('.').pop()?.toLowerCase() || '';
+  return ASSET_EXTENSION_MIME_TYPES[extension] ?? null;
+}
+
+const CATEGORY_UPLOAD_LABELS: Record<AssetCategory, string> = {
+  images: 'image',
+  videos: 'video',
+  audio: 'audio',
+  documents: 'document',
+  icons: 'icon',
+};
+
+/**
+ * Validate an upload's MIME type: it must resolve to an allowed asset type
+ * (see {@link resolveUploadMimeType}) and, when a known category is given,
+ * belong to it. Returns an error message if invalid, or null if valid.
  */
 export function validateCategoryMimeType(
   mimeType: string,
-  category: string | null | undefined
+  category: string | null | undefined,
+  filename?: string | null
 ): string | null {
-  if (!category) return null;
+  const resolved = resolveUploadMimeType(mimeType, filename);
+  if (!resolved) return 'This file type is not supported';
 
-  const categoryMap: Record<string, { category: AssetCategory; label: string }> = {
-    [ASSET_CATEGORIES.IMAGES]: { category: ASSET_CATEGORIES.IMAGES, label: 'image' },
-    [ASSET_CATEGORIES.VIDEOS]: { category: ASSET_CATEGORIES.VIDEOS, label: 'video' },
-    [ASSET_CATEGORIES.AUDIO]: { category: ASSET_CATEGORIES.AUDIO, label: 'audio' },
-    [ASSET_CATEGORIES.DOCUMENTS]: { category: ASSET_CATEGORIES.DOCUMENTS, label: 'document' },
-    [ASSET_CATEGORIES.ICONS]: { category: ASSET_CATEGORIES.ICONS, label: 'icon' },
-  };
+  if (!category || !(category in CATEGORY_UPLOAD_LABELS)) return null;
 
-  const entry = categoryMap[category];
-  if (!entry) return null;
-
-  if (!isAssetOfType(mimeType, entry.category)) {
-    return `Only ${entry.label} files are allowed`;
+  const assetCategory = category as AssetCategory;
+  if (!isAssetOfType(resolved, assetCategory)) {
+    return `Only ${CATEGORY_UPLOAD_LABELS[assetCategory]} files are allowed`;
   }
 
   return null;

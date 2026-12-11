@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Source is required' }, { status: 400 });
     }
 
-    const mimeError = validateCategoryMimeType(file.type, category);
+    const mimeError = validateCategoryMimeType(file.type, category, file.name);
     if (mimeError) {
       return NextResponse.json({ error: mimeError }, { status: 400 });
     }
