@@ -5,7 +5,7 @@
 
 import { getSupabaseAdmin } from '@/lib/supabase-server';
 import { createAsset } from '@/lib/repositories/assetRepository';
-import { isAssetOfType } from './asset-utils';
+import { isAssetOfType, resolveUploadMimeType } from '@/lib/asset-utils';
 import { ASSET_CATEGORIES, STORAGE_BUCKET, generateStoragePath, getDisplayName } from '@/lib/asset-constants';
 import sharp from 'sharp';
 import type { Asset } from '@/types';
@@ -183,15 +183,24 @@ export async function uploadFile(
   try {
     const filename = getDisplayName(file.name, customName);
 
+    const resolvedMimeType = resolveUploadMimeType(file.type, file.name);
+    if (!resolvedMimeType) {
+      console.error(`Unsupported upload type: ${file.type || 'unknown'}`);
+      return null;
+    }
+    const typedFile = resolvedMimeType === file.type
+      ? file
+      : new File([file], file.name, { type: resolvedMimeType });
+
     // Handle SVG files - store content directly without uploading to storage
-    if (file.type === 'image/svg+xml') {
-      const svgText = await file.text();
+    if (resolvedMimeType === 'image/svg+xml') {
+      const svgText = await typedFile.text();
       const cleanedContent = cleanSvgContent(svgText);
 
       // Try to extract dimensions from SVG if possible
       let dimensions: { width: number; height: number } | null = null;
       try {
-        const arrayBuffer = await file.arrayBuffer();
+        const arrayBuffer = await typedFile.arrayBuffer();
         const buffer = Buffer.from(arrayBuffer);
         const metadata = await sharp(buffer).metadata();
         if (metadata.width && metadata.height) {
@@ -229,7 +238,7 @@ export async function uploadFile(
     }
 
     // Try to convert image to WebP
-    const webpConversion = await convertImageToWebP(file);
+    const webpConversion = await convertImageToWebP(typedFile);
 
     let fileToUpload: File | Buffer;
     let fileExtension: string;
@@ -250,12 +259,12 @@ export async function uploadFile(
         : null;
     } else {
       // Use original file
-      fileToUpload = file;
+      fileToUpload = typedFile;
       fileExtension = file.name.split('.').pop() || '';
-      mimeType = file.type;
+      mimeType = resolvedMimeType;
       fileSize = file.size;
       // Get dimensions for non-converted images
-      dimensions = await getImageDimensions(file);
+      dimensions = await getImageDimensions(typedFile);
     }
 
     const effectiveFilename = webpConversion

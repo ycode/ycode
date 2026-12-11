@@ -8,6 +8,7 @@ import { getAllPages } from '@/lib/repositories/pageRepository';
 import { getAllPageFolders } from '@/lib/repositories/pageFolderRepository';
 import { renderCollectionItemsToHtml, loadTranslationsForLocale } from '@/lib/page-fetcher';
 import { noCache } from '@/lib/api-response';
+import { resolvePublishedForCaller } from '@/lib/roles-server';
 import { fetchAllRows } from '@/lib/supabase-constants';
 import type { Layer, CollectionItem, CollectionItemWithValues } from '@/types';
 
@@ -99,10 +100,10 @@ function reorderItemsById(items: CollectionItem[], idOrder: string[]): Collectio
 
 /**
  * POST /ycode/api/collections/[id]/items/load-more
- * Returns pre-rendered HTML for the next page of a collection. Mirrors the
- * SSR sort (`sortBy` / `sortOrder`) so offset-based paging stays consistent
- * — otherwise a date-sorted SSR list followed by a manual-order DB page
- * yields duplicates.
+ * Returns pre-rendered HTML and the ids of the next page of a collection.
+ * Mirrors the SSR sort (`sortBy` / `sortOrder`) so offset-based paging stays
+ * consistent — otherwise a date-sorted SSR list followed by a manual-order DB
+ * page yields duplicates. `published: false` (drafts) requires a signed-in user.
  */
 export async function POST(
   request: NextRequest,
@@ -121,7 +122,7 @@ export async function POST(
       collectionLayer,
       sortBy,
       sortOrder = 'asc',
-      published = true,
+      published: requestedPublished,
       localeCode,
       collectionLayerClasses,
       collectionLayerTag,
@@ -138,6 +139,8 @@ export async function POST(
     if (!collectionLayerId) {
       return noCache({ error: 'collectionLayerId is required' }, 400);
     }
+
+    const published = await resolvePublishedForCaller(requestedPublished);
 
     const pageOffset = Math.max(0, isNaN(offset) ? 0 : offset);
     const pageLimit = isNaN(limit) || limit < 1 ? 10 : Math.min(limit, 100);
@@ -223,8 +226,8 @@ export async function POST(
     }
 
     const [pages, folders] = await Promise.all([
-      getAllPages(),
-      getAllPageFolders(),
+      getAllPages({ is_published: published }),
+      getAllPageFolders({ is_published: published }),
     ]);
 
     let locale = null;
@@ -261,7 +264,7 @@ export async function POST(
 
     return noCache({
       data: {
-        items,
+        itemIds: items.map(item => item.id),
         html,
         total,
         offset: pageOffset,

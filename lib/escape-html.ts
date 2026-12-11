@@ -10,3 +10,11 @@ export function escapeHtml(str: unknown): string {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
 }
+
+/**
+ * Escape CSS inlined in a `<style>` element so it cannot close the element.
+ * `<\/style` still reads as `</style` inside CSS strings.
+ */
+export function escapeStyleContent(css: unknown): string {
+  return String(css ?? '').replace(/<\/(style)/gi, '<\\/$1');
+}

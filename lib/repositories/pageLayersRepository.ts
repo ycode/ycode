@@ -2,6 +2,7 @@ import { getSupabaseAdmin } from '@/lib/supabase-server';
 import type { PageLayers, Layer } from '../../types';
 import { generatePageLayersHash } from '../hash-utils';
 import { deleteTranslationsInBulk, markTranslationsIncomplete } from '@/lib/repositories/translationRepository';
+import { fetchAllRows } from '@/lib/supabase-constants';
 import { isValidUUID } from '@/lib/utils';
 import { extractLayerContentMap } from '../localisation-utils';
 
@@ -266,6 +267,27 @@ export async function getAllDraftLayers(): Promise<PageLayers[]> {
   }
 
   return data || [];
+}
+
+/**
+ * Get the layer trees of every page's draft or published layers (layers column only)
+ */
+export async function getAllPageLayerTrees(isPublished: boolean, tenantId?: string): Promise<Layer[][]> {
+  const client = await getSupabaseAdmin(tenantId);
+
+  if (!client) {
+    throw new Error('Supabase not configured');
+  }
+
+  const rows = await fetchAllRows<{ layers: Layer[] | null }>((from, to) => client
+    .from('page_layers')
+    .select('layers')
+    .eq('is_published', isPublished)
+    .is('deleted_at', null)
+    .order('id', { ascending: true })
+    .range(from, to));
+
+  return rows.map(row => row.layers || []);
 }
 
 /**

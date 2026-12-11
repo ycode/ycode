@@ -2,6 +2,8 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { uploadFile } from '@/lib/file-upload';
 import { getAllAssets, getAssetById, updateAsset, deleteAsset } from '@/lib/repositories/assetRepository';
+import { MAX_UPLOAD_FILE_SIZE } from '@/lib/asset-constants';
+import { safeFetch } from '@/lib/safe-fetch';
 
 export function registerAssetTools(server: McpServer) {
   server.tool(
@@ -62,7 +64,7 @@ the markup in "content").`,
           const blob = new Blob([buffer], { type: contentType });
           file = new File([blob], derivedFilename, { type: contentType });
         } else {
-          const res = await fetch(url!);
+          const res = await safeFetch(url!, { timeoutMs: 30_000, maxBytes: MAX_UPLOAD_FILE_SIZE });
           if (!res.ok) {
             return {
               content: [{ type: 'text' as const, text: `Error: Failed to download image from ${url}: ${res.status}` }],
@@ -71,8 +73,7 @@ the markup in "content").`,
           }
 
           const contentType = mime_type || res.headers.get('content-type') || 'image/png';
-          const buffer = await res.arrayBuffer();
-          const blob = new Blob([buffer], { type: contentType });
+          const blob = new Blob([new Uint8Array(res.body)], { type: contentType });
           const derivedFilename = filename || url!.split('/').pop()?.split('?')[0] || 'image.png';
           file = new File([blob], derivedFilename, { type: contentType });
         }
@@ -156,6 +157,8 @@ function extensionFromMime(mime: string): string {
     'image/avif': 'avif',
     'image/bmp': 'bmp',
     'image/tiff': 'tiff',
+    'image/x-icon': 'ico',
+    'image/vnd.microsoft.icon': 'ico',
   };
   return map[mime] || 'png';
 }

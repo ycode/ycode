@@ -52,6 +52,7 @@ import LocaleSelector from '@/components/layers/LocaleSelector';
 import { usePagesStore } from '@/stores/usePagesStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { generateLinkHref, resolveLinkAttrs, isLinkAtCollectionBoundary, isLinkToCurrentPage, type LinkResolutionContext, type ResolvedAsset } from '@/lib/link-utils';
+import { getFormSubmissionId } from '@/lib/form-notification-utils';
 import { stripDisplayNoneClasses } from '@/lib/animation-display';
 import { collectEditorHiddenLayerIds, collectKeptHiddenLayerIds, type HiddenLayerInfo } from '@/lib/animation-utils';
 import AnimationInitializer from '@/components/AnimationInitializer';
@@ -2815,12 +2816,14 @@ const LayerItemImpl: React.FC<{
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              form_id: formId || 'unnamed-form',
+              form_id: getFormSubmissionId(formId),
               payload,
               metadata: {
                 page_url: typeof window !== 'undefined' ? window.location.href : undefined,
               },
-              email: formSettings?.email_notification,
+              page_id: pageId || undefined,
+              layer_id: layer.id,
+              published: isPublished,
             }),
           });
 

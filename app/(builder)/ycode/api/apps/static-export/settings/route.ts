@@ -1,5 +1,7 @@
 import { NextRequest } from 'next/server';
 import { getExportConfig, saveExportConfig } from '@/lib/apps/static-export';
+import { LOCAL_EXPORT_ROOT, resolveLocalExportPath } from '@/lib/apps/static-export/path-safety';
+import { mergeExportSecrets, redactExportConfig } from '@/lib/apps/static-export/secrets';
 import { deleteAllAppSettings } from '@/lib/repositories/appSettingsRepository';
 import { noCache } from '@/lib/api-response';
 
@@ -13,7 +15,7 @@ export const revalidate = 0;
 export async function GET() {
   try {
     const config = await getExportConfig();
-    return noCache({ data: config });
+    return noCache({ data: redactExportConfig(config) });
   } catch (error) {
     console.error('Error fetching static export config:', error);
     return noCache(
@@ -36,7 +38,7 @@ const GITHUB_TOKEN_RE = /^[A-Za-z0-9_.=-]+$/;
 
 export async function PUT(request: NextRequest) {
   try {
-    const body = await request.json();
+    const body = mergeExportSecrets(await request.json(), await getExportConfig());
 
     // outputTargets must be an array of allowed strings, at least one entry
     if (!Array.isArray(body.outputTargets) || body.outputTargets.length === 0) {
@@ -51,6 +53,12 @@ export async function PUT(request: NextRequest) {
     if (body.outputTargets.includes('local')) {
       if (typeof body.localPath !== 'string' || !body.localPath.trim()) {
         return noCache({ error: 'localPath is required when "local" is a target' }, 400);
+      }
+      if (!resolveLocalExportPath(body.localPath)) {
+        return noCache(
+          { error: `localPath must be a relative folder inside "./${LOCAL_EXPORT_ROOT}" (e.g. "./${LOCAL_EXPORT_ROOT}")` },
+          400
+        );
       }
     }
 
@@ -84,7 +92,7 @@ export async function PUT(request: NextRequest) {
     await saveExportConfig(body);
 
     const config = await getExportConfig();
-    return noCache({ data: config });
+    return noCache({ data: redactExportConfig(config) });
   } catch (error) {
     console.error('Error saving static export config:', error);
     return noCache(

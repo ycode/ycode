@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { refreshActiveWebhooks } from '@/lib/apps/airtable/sync-service';
+import { isAuthorizedCronRequest } from '@/lib/secret-auth';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -7,13 +8,10 @@ export const revalidate = 0;
 /**
  * GET /api/cron/airtable-webhooks
  * Daily cron to refresh Airtable webhooks before they expire.
- * Secured via CRON_SECRET or Vercel's Authorization header.
+ * Requires `Authorization: Bearer <CRON_SECRET>` (sent by Vercel Cron when CRON_SECRET is set).
  */
 export async function GET(request: NextRequest) {
-  const authHeader = request.headers.get('authorization');
-  const cronSecret = process.env.CRON_SECRET;
-
-  if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
+  if (!isAuthorizedCronRequest(request)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 

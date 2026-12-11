@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createHmac } from 'crypto';
 import {
   getWebhookById,
   updateWebhook,
@@ -9,6 +8,7 @@ import {
   markWebhookTriggered,
   type UpdateWebhookData,
 } from '@/lib/repositories/webhookRepository';
+import { generateWebhookSignature, parseWebhookUrl, postWebhook } from '@/lib/services/webhookService';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -73,15 +73,11 @@ export async function PUT(
     if (body.secret !== undefined) updates.secret = body.secret;
 
     // Validate URL if provided
-    if (updates.url) {
-      try {
-        new URL(updates.url);
-      } catch {
-        return NextResponse.json(
-          { error: 'Invalid URL format' },
-          { status: 400 }
-        );
-      }
+    if (updates.url && !parseWebhookUrl(updates.url)) {
+      return NextResponse.json(
+        { error: 'Webhook URL must be a public http(s) address' },
+        { status: 400 }
+      );
     }
 
     const webhook = await updateWebhook(id, updates);
@@ -168,9 +164,7 @@ export async function POST(
 
     // Add HMAC signature if secret is configured
     if (webhook.secret) {
-      const signature = createHmac('sha256', webhook.secret)
-        .update(payloadString)
-        .digest('hex');
+      const signature = generateWebhookSignature(payloadString, webhook.secret);
       headers['X-Ycode-Signature'] = `sha256=${signature}`;
     }
 
@@ -185,14 +179,10 @@ export async function POST(
     const startTime = Date.now();
 
     try {
-      const response = await fetch(webhook.url, {
-        method: 'POST',
-        headers,
-        body: payloadString,
-      });
+      const response = await postWebhook(webhook.url, payloadString, headers);
 
       const duration = Date.now() - startTime;
-      const responseBody = await response.text();
+      const responseBody = response.body;
 
       // Update delivery log
       await updateWebhookDelivery(delivery.id, {

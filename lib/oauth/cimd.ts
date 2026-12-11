@@ -18,10 +18,10 @@
  *    [1 min, 24 h], default 1 h
  */
 
-import { lookup } from 'dns/promises';
-import { isIP } from 'net';
+import { isAllowedHostname, safeFetch } from '@/lib/safe-fetch';
 
 import type { McpOAuthClient } from '@/lib/repositories/mcpOAuthClientRepository';
+import type { SafeFetchResponse } from '@/lib/safe-fetch';
 
 const FETCH_TIMEOUT_MS = 5_000;
 const MAX_DOCUMENT_BYTES = 64 * 1024;
@@ -56,59 +56,12 @@ export function parseClientIdUrl(clientId: string): URL | null {
   if (url.pathname === '' || url.pathname === '/') return null;
   if (url.hash !== '' || url.username !== '' || url.password !== '') return null;
   if (url.pathname.split('/').some((seg) => seg === '.' || seg === '..')) return null;
-  if (!isPublicHostname(url.hostname)) return null;
+  if (!isAllowedHostname(url.hostname)) return null;
   // The identifier must round-trip unchanged so the document's client_id can
   // match it with simple string comparison.
   if (url.toString() !== clientId) return null;
 
   return url;
-}
-
-function isPublicHostname(hostname: string): boolean {
-  const host = hostname.toLowerCase();
-  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) {
-    return false;
-  }
-  const ipVersion = isIP(host.replace(/^\[|\]$/g, ''));
-  if (ipVersion) {
-    return !isSpecialUseIp(host.replace(/^\[|\]$/g, ''), ipVersion);
-  }
-  return host.includes('.');
-}
-
-/** RFC 6890 special-use ranges that an authorization server must never fetch. */
-function isSpecialUseIp(ip: string, version: number): boolean {
-  if (version === 4) {
-    const [a, b] = ip.split('.').map(Number);
-    return a === 0 || a === 10 || a === 127
-      || (a === 100 && b >= 64 && b <= 127)
-      || (a === 169 && b === 254)
-      || (a === 172 && b >= 16 && b <= 31)
-      || (a === 192 && b === 168)
-      || (a === 192 && b === 0)
-      || (a === 198 && (b === 18 || b === 19))
-      || a >= 224;
-  }
-  const v6 = ip.toLowerCase();
-  if (v6 === '::' || v6 === '::1') return true;
-  if (v6.startsWith('fc') || v6.startsWith('fd')) return true; // fc00::/7 unique local
-  if (v6.startsWith('fe8') || v6.startsWith('fe9') || v6.startsWith('fea') || v6.startsWith('feb')) return true; // link-local
-  if (v6.startsWith('::ffff:')) {
-    const v4 = v6.slice('::ffff:'.length);
-    return isIP(v4) === 4 ? isSpecialUseIp(v4, 4) : true;
-  }
-  return false;
-}
-
-async function resolvesToPublicAddress(hostname: string): Promise<boolean> {
-  if (isIP(hostname)) return true; // already validated as a literal
-  try {
-    const addresses = await lookup(hostname, { all: true });
-    if (addresses.length === 0) return false;
-    return addresses.every(({ address, family }) => !isSpecialUseIp(address, family));
-  } catch {
-    return false;
-  }
 }
 
 function cacheTtlFromHeaders(headers: Headers): number {
@@ -118,28 +71,6 @@ function cacheTtlFromHeaders(headers: Headers): number {
   if (!match) return DEFAULT_CACHE_MS;
   const seconds = Number(match[1]);
   return Math.min(MAX_CACHE_MS, Math.max(MIN_CACHE_MS, seconds * 1000));
-}
-
-async function readLimitedText(response: Response): Promise<string | null> {
-  const declared = Number(response.headers.get('content-length') || 0);
-  if (declared > MAX_DOCUMENT_BYTES) return null;
-
-  const reader = response.body?.getReader();
-  if (!reader) return null;
-
-  const chunks: Uint8Array[] = [];
-  let received = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    received += value.byteLength;
-    if (received > MAX_DOCUMENT_BYTES) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
-  return Buffer.concat(chunks).toString('utf8');
 }
 
 interface ClientMetadataDocument {
@@ -191,17 +122,13 @@ export async function fetchClientMetadataDocument(clientId: string): Promise<Mcp
     return cached.client;
   }
 
-  if (!(await resolvesToPublicAddress(url.hostname))) {
-    return null;
-  }
-
-  let response: Response;
+  let response: SafeFetchResponse;
   try {
-    response = await fetch(url, {
-      method: 'GET',
+    response = await safeFetch(url, {
       headers: { Accept: 'application/json' },
-      redirect: 'manual',
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      maxRedirects: 0,
+      timeoutMs: FETCH_TIMEOUT_MS,
+      maxBytes: MAX_DOCUMENT_BYTES,
     });
   } catch (error) {
     console.warn('[oauth/cimd] Fetch failed for', clientId, error instanceof Error ? error.message : error);
@@ -212,8 +139,7 @@ export async function fetchClientMetadataDocument(clientId: string): Promise<Mcp
     return null;
   }
 
-  const text = await readLimitedText(response);
-  if (text === null) return null;
+  const text = response.text();
 
   let doc: ClientMetadataDocument;
   try {

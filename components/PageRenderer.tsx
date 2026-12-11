@@ -9,6 +9,7 @@ import SliderInitializer from '@/components/SliderInitializer';
 import YcodeBadge from '@/components/YcodeBadge';
 import { unstable_cache } from 'next/cache';
 import { resolveCustomCodePlaceholders } from '@/lib/resolve-cms-variables';
+import { escapeStyleContent } from '@/lib/escape-html';
 import { generateInitialAnimationCSS, type HiddenLayerInfo } from '@/lib/animation-utils';
 import { buildCustomFontsCss, buildFontClassesCss, fetchGoogleFontsCss, getCustomFontPreloads, getGoogleFontLinks } from '@/lib/font-utils';
 import type { FontPreload } from '@/lib/font-utils';
@@ -26,6 +27,7 @@ import { REF_PAGE_PREFIX, REF_COLLECTION_PREFIX, isCollectionItemKeyword, parseC
 import { getClassesString, hasPasswordFormLayer } from '@/lib/layer-utils';
 import { getPageCssUrl, shouldLinkPageCss } from '@/lib/page-css';
 import { buildGlobalsMetaMap, buildGlobalsValueMap } from '@/lib/collection-field-utils';
+import { omitLayerFormEmailNotification } from '@/lib/form-notification-utils';
 import { buildLocalizedPageUrls, getLocaleSwitchTarget, slimFoldersForLinks, slimPagesForLinks, type LocaleSwitchTarget, type LocalizedDynamicSlug } from '@/lib/page-utils';
 import { clientLinkTranslations, keyTranslations } from '@/lib/locale-runtime';
 import { loadSlugTranslationsForLocales } from '@/lib/slug-translations-cache';
@@ -207,7 +209,8 @@ function stripTextStylesForClient(textStyles: Layer['textStyles']): Layer['textS
  */
 function stripSSROnlyData(layers: Layer[], isItemTemplate = false): Layer[] {
   return layers.map(layer => {
-    const stripped: Layer = { ...layer };
+    // Form notification recipients are resolved server-side on submit and must stay private
+    const stripped: Layer = { ...omitLayerFormEmailNotification(layer) };
 
     delete stripped._collectionItemValues;
     delete stripped._collectionItemSlug;
@@ -803,7 +806,7 @@ export default async function PageRenderer({
       ) : (
         <style
           id="ycode-styles"
-          dangerouslySetInnerHTML={{ __html: generatedCss }}
+          dangerouslySetInnerHTML={{ __html: escapeStyleContent(generatedCss) }}
         />
       ))}
 
@@ -811,7 +814,7 @@ export default async function PageRenderer({
       {colorVariablesCss && (
         <style
           id="ycode-color-vars"
-          dangerouslySetInnerHTML={{ __html: colorVariablesCss }}
+          dangerouslySetInnerHTML={{ __html: escapeStyleContent(colorVariablesCss) }}
         />
       )}
 
@@ -837,7 +840,7 @@ export default async function PageRenderer({
       {googleFontsInlinedCss ? (
         <style
           id="ycode-google-fonts"
-          dangerouslySetInnerHTML={{ __html: googleFontsInlinedCss }}
+          dangerouslySetInnerHTML={{ __html: escapeStyleContent(googleFontsInlinedCss) }}
         />
       ) : (
         googleFontLinkUrls.map((url, i) => (
@@ -868,7 +871,7 @@ export default async function PageRenderer({
       {fontsCss && (
         <style
           id="ycode-fonts"
-          dangerouslySetInnerHTML={{ __html: fontsCss }}
+          dangerouslySetInnerHTML={{ __html: escapeStyleContent(fontsCss) }}
         />
       )}
 

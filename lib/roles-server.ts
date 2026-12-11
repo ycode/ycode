@@ -9,7 +9,8 @@
 import { getAuthUser } from '@/lib/supabase-auth';
 import { getSupabaseAdmin } from '@/lib/supabase-server';
 import { noCache } from '@/lib/api-response';
-import { resolveRole, canManageMembers as checkCanManage, type UserRole } from '@/lib/roles';
+import { resolvePublishedFlag } from '@/lib/published-data-access';
+import { hasMinRole, resolveRole, type UserRole } from '@/lib/roles';
 
 export interface CallerInfo {
   userId: string;
@@ -39,14 +40,31 @@ export async function requireCaller() {
 }
 
 /**
+ * Require the caller to have at least `minRole`.
+ * Returns CallerInfo on success, or a 401/403 NextResponse on failure.
+ */
+export async function requireMinRole(minRole: UserRole) {
+  const caller = await getCallerInfo();
+  if (!caller) return noCache({ error: 'Not authenticated' }, 401);
+  if (!hasMinRole(caller.role, minRole)) return noCache({ error: 'Insufficient permissions' }, 403);
+  return caller;
+}
+
+/**
  * Require the caller to be owner or admin.
  * Returns CallerInfo on success, or a 401/403 NextResponse on failure.
  */
 export async function requireManageMembers() {
-  const caller = await getCallerInfo();
-  if (!caller) return noCache({ error: 'Not authenticated' }, 401);
-  if (!checkCanManage(caller.role)) return noCache({ error: 'Insufficient permissions' }, 403);
-  return caller;
+  return requireMinRole('admin');
+}
+
+/**
+ * Resolve the `published` flag sent to a public endpoint. Draft reads are
+ * honored only for authenticated callers; everyone else gets published data.
+ */
+export async function resolvePublishedForCaller(requested: unknown): Promise<boolean> {
+  if (requested !== false) return true;
+  return resolvePublishedFlag(requested, (await getAuthUser()) !== null);
 }
 
 /**
@@ -61,6 +79,22 @@ export async function hasAuthUsers(): Promise<boolean> {
     const { data, error } = await client.auth.admin.listUsers({ page: 1, perPage: 1 });
     if (error) return false;
     return (data.users?.length ?? 0) > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether `userId` is the only auth user, i.e. the person completing first-run setup.
+ */
+export async function isSoleAuthUser(userId: string): Promise<boolean> {
+  try {
+    const client = await getSupabaseAdmin();
+    if (!client) return false;
+
+    const { data, error } = await client.auth.admin.listUsers({ page: 1, perPage: 2 });
+    if (error) return false;
+    return data.users?.length === 1 && data.users[0].id === userId;
   } catch {
     return false;
   }

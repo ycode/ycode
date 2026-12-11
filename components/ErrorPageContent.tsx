@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import ErrorFallback from '@/components/ErrorFallback';
 import LayerRendererPublic from '@/components/LayerRendererPublic';
 import YcodeBadge from '@/components/YcodeBadge';
+import { escapeStyleContent } from '@/lib/escape-html';
 import type { PageData } from '@/lib/page-fetcher';
 
 interface ErrorPageContentProps {
@@ -65,13 +66,13 @@ export default function ErrorPageContent({ published, reset }: ErrorPageContentP
         {generatedCss && (
           <style
             id="ycode-styles"
-            dangerouslySetInnerHTML={{ __html: generatedCss }}
+            dangerouslySetInnerHTML={{ __html: escapeStyleContent(generatedCss) }}
           />
         )}
         {colorVariablesCss && (
           <style
             id="ycode-color-vars"
-            dangerouslySetInnerHTML={{ __html: colorVariablesCss }}
+            dangerouslySetInnerHTML={{ __html: escapeStyleContent(colorVariablesCss) }}
           />
         )}
         {customCodeHead && (

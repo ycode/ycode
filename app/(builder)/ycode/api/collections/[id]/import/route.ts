@@ -3,6 +3,7 @@ import { createImport, cleanupStaleImports } from '@/lib/repositories/collection
 import { getCollectionById } from '@/lib/repositories/collectionRepository';
 import { noCache } from '@/lib/api-response';
 import { getErrorMessage } from '@/lib/csv-utils';
+import { isGeneratedStoragePath } from '@/lib/asset-constants';
 
 // Disable caching for this route
 export const dynamic = 'force-dynamic';
@@ -53,7 +54,7 @@ export async function POST(
       );
     }
 
-    if (!csvStoragePath || typeof csvStoragePath !== 'string') {
+    if (!csvStoragePath || typeof csvStoragePath !== 'string' || !isGeneratedStoragePath(csvStoragePath)) {
       return noCache(
         { error: 'csvStoragePath is required' },
         400
