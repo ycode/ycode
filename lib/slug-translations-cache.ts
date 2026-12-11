@@ -1,7 +1,8 @@
 /**
- * Server-only loader for the slug translations used to build localized URLs
- * (hreflang alternates, locale switcher). Kept off the repository so it can use
- * Next.js cache APIs.
+ * Server-only loaders for the per-locale translations every page of a locale
+ * shares: slug rows used to build localized URLs (hreflang alternates, locale
+ * switcher) and the locale scaffold used to render. Kept off the repository so
+ * they can use Next.js cache APIs.
  */
 
 import 'server-only';
@@ -9,32 +10,27 @@ import 'server-only';
 import { unstable_cache } from 'next/cache';
 import { buildAllPagesTag, buildGlobalSettingsTag } from '@/lib/cache-tags';
 import { groupTranslationsByLocale } from '@/lib/locale-runtime';
-import { getSlugTranslationsForLocales } from '@/lib/repositories/translationRepository';
+import { getLocaleScaffoldTranslations, getSlugTranslationsForLocales } from '@/lib/repositories/translationRepository';
+import { packTranslations, unpackTranslations } from '@/lib/translation-pack';
 import type { Translation } from '@/types';
 
 /**
- * Keep only the fields URL builders read. Full rows of a site with thousands of
- * CMS items exceed the 2 MB data-cache entry limit and would never be cached.
+ * Published reads are cached until the next publish (every publish purges both
+ * tags). Not cached when SKIP_SETUP is on and no tenantId is given, since the
+ * cache key would not identify the site.
  */
-function toSlugRow(translation: Translation): Translation {
-  return {
-    locale_id: translation.locale_id,
-    source_type: translation.source_type,
-    source_id: translation.source_id,
-    content_key: translation.content_key,
-    content_type: translation.content_type,
-    content_value: translation.content_value,
-    is_completed: translation.is_completed,
-  } as Translation;
+function canCacheTranslations(isPublished: boolean, tenantId?: string): boolean {
+  return isPublished && (Boolean(tenantId) || process.env.SKIP_SETUP !== 'true');
+}
+
+function translationCacheTags(tenantId?: string): string[] {
+  return [buildAllPagesTag(tenantId), buildGlobalSettingsTag(tenantId)];
 }
 
 /**
- * Slug translations for several locales, keyed by locale id. Published reads
- * are cached per locale until the next publish (every publish purges the
- * global-settings tag). Locales missing from the cache are loaded together in
- * one query, so a cold render of a 17-locale site makes one query, not 17.
- * Not cached when SKIP_SETUP is on and no tenantId is given, since the cache
- * key would not identify the site.
+ * Slug translations for several locales, keyed by locale id. Cached per locale;
+ * locales missing from the cache are loaded together in one query, so a cold
+ * render of a 17-locale site makes one query, not 17.
  */
 export async function loadSlugTranslationsForLocales(
   localeIds: string[],
@@ -51,17 +47,38 @@ export async function loadSlugTranslationsForLocales(
     return batch;
   };
 
-  const canCache = isPublished && (Boolean(tenantId) || process.env.SKIP_SETUP !== 'true');
-  if (!canCache) return loadBatch();
+  if (!canCacheTranslations(isPublished, tenantId)) return loadBatch();
 
   const entries = await Promise.all(ids.map(async (localeId) => {
-    const rows = await unstable_cache(
-      async () => (await loadBatch())[localeId].map(toSlugRow),
-      ['published-slug-translations', tenantId ?? 'default', localeId],
-      { tags: [buildAllPagesTag(tenantId), buildGlobalSettingsTag(tenantId)], revalidate: false },
+    const packed = await unstable_cache(
+      async () => packTranslations((await loadBatch())[localeId]),
+      ['published-slug-translations-packed', tenantId ?? 'default', localeId],
+      { tags: translationCacheTags(tenantId), revalidate: false },
     )();
-    return [localeId, rows] as const;
+    return [localeId, unpackTranslations(packed)] as const;
   }));
 
   return Object.fromEntries(entries);
+}
+
+/**
+ * The locale scaffold (see {@link getLocaleScaffoldTranslations}). It is the
+ * same for every page of a locale, so published reads are cached per locale
+ * instead of being reloaded by every page render.
+ */
+export async function loadLocaleScaffoldTranslations(
+  localeId: string,
+  isPublished: boolean,
+  tenantId?: string,
+): Promise<Translation[]> {
+  if (!canCacheTranslations(isPublished, tenantId)) {
+    return getLocaleScaffoldTranslations(localeId, isPublished, tenantId);
+  }
+
+  const packed = await unstable_cache(
+    async () => packTranslations(await getLocaleScaffoldTranslations(localeId, isPublished, tenantId)),
+    ['published-locale-scaffold', tenantId ?? 'default', localeId],
+    { tags: translationCacheTags(tenantId), revalidate: false },
+  )();
+  return unpackTranslations(packed);
 }
