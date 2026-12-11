@@ -3,6 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { uploadFile } from '@/lib/file-upload';
 import { getAllAssets, getAssetById, updateAsset, deleteAsset } from '@/lib/repositories/assetRepository';
 import { MAX_UPLOAD_FILE_SIZE } from '@/lib/asset-constants';
+import { mimeToExtension } from '@/lib/convertion-utils';
 import { safeFetch } from '@/lib/safe-fetch';
 
 export function registerAssetTools(server: McpServer) {
@@ -37,7 +38,10 @@ Use base64_data for images generated locally (e.g. AI-generated images in a sand
 
 SVGs are stored inline as markup, so the response has public_url: null and stored_inline: true.
 That is a successful upload — use the returned asset_id like any other image (get_asset returns
-the markup in "content").`,
+the markup in "content").
+
+Video, audio, documents, fonts (woff, woff2, ttf, otf), CSS, JavaScript, JSON and zip files are
+accepted too. HTML and XML files are not.`,
     {
       url: z.string().url().optional().describe('Direct public URL of an image file (e.g. https://example.com/photo.jpg), downloaded via HTTP GET'),
       base64_data: z.string().optional()
@@ -60,7 +64,7 @@ the markup in "content").`,
           const cleanData = base64_data.replace(/^data:[^;]+;base64,/, '');
           const buffer = Buffer.from(cleanData, 'base64');
           const contentType = mime_type || 'image/png';
-          const derivedFilename = filename || `image-${Date.now()}.${extensionFromMime(contentType)}`;
+          const derivedFilename = filename || `image-${Date.now()}.${mimeToExtension(contentType)}`;
           const blob = new Blob([buffer], { type: contentType });
           file = new File([blob], derivedFilename, { type: contentType });
         } else {
@@ -144,21 +148,4 @@ the markup in "content").`,
       return { content: [{ type: 'text' as const, text: `Deleted asset ${asset_id}` }] };
     },
   );
-}
-
-function extensionFromMime(mime: string): string {
-  const map: Record<string, string> = {
-    'image/png': 'png',
-    'image/jpeg': 'jpg',
-    'image/jpg': 'jpg',
-    'image/gif': 'gif',
-    'image/webp': 'webp',
-    'image/svg+xml': 'svg',
-    'image/avif': 'avif',
-    'image/bmp': 'bmp',
-    'image/tiff': 'tiff',
-    'image/x-icon': 'ico',
-    'image/vnd.microsoft.icon': 'ico',
-  };
-  return map[mime] || 'png';
 }

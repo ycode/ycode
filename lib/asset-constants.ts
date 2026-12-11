@@ -77,7 +77,24 @@ export const ALLOWED_MIME_TYPES: Record<AssetCategory, string[]> = {
 };
 
 /**
- * File extensions of the allowed MIME types, used when an upload only carries
+ * Upload types outside the asset categories (site code, data, fonts, archives).
+ * Fonts are served inline; the others only as sandboxed downloads.
+ */
+export const ADDITIONAL_UPLOAD_MIME_TYPES: string[] = [
+  'text/css',
+  'text/javascript',
+  'application/javascript',
+  'application/json',
+  'font/woff',
+  'font/woff2',
+  'font/ttf',
+  'font/otf',
+  'application/zip',
+  'application/x-zip-compressed',
+];
+
+/**
+ * File extensions of the allowed upload types, used when an upload only carries
  * a generic type (e.g. `application/octet-stream`).
  */
 export const ASSET_EXTENSION_MIME_TYPES: Record<string, string> = {
@@ -115,6 +132,15 @@ export const ASSET_EXTENSION_MIME_TYPES: Record<string, string> = {
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   txt: 'text/plain',
   csv: 'text/csv',
+  css: 'text/css',
+  js: 'text/javascript',
+  mjs: 'text/javascript',
+  json: 'application/json',
+  woff: 'font/woff',
+  woff2: 'font/woff2',
+  ttf: 'font/ttf',
+  otf: 'font/otf',
+  zip: 'application/zip',
 };
 
 /**
