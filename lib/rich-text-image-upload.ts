@@ -18,7 +18,7 @@ import { uploadFile } from '@/lib/file-upload';
 const DATA_IMAGE_MARKER = 'data:image';
 
 /** Build a File from a base64 data-image URI so it can go through uploadFile. */
-function dataUriToFile(dataUri: string): File | null {
+export function dataUriToFile(dataUri: string): File | null {
   const parsed = parseDataImageUri(dataUri);
   if (!parsed) return null;
   const buffer = Buffer.from(parsed.base64, 'base64');

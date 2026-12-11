@@ -19,15 +19,20 @@ import {
   isValidUrl,
   extractRichTextImageUrls,
   replaceRichTextImageUrls,
+  isDataImageUrl,
 } from '@/lib/csv-utils';
 import { uploadFile } from '@/lib/file-upload';
+import { dataUriToFile } from '@/lib/rich-text-image-upload';
 import { findAssetsByFilenames } from '@/lib/repositories/assetRepository';
 import { generateCollectionItemContentHash } from '@/lib/hash-utils';
 import { noCache } from '@/lib/api-response';
 import { getSupabaseAdmin } from '@/lib/supabase-server';
-import { STORAGE_BUCKET } from '@/lib/asset-constants';
+import { MAX_UPLOAD_FILE_SIZE, STORAGE_BUCKET, isGeneratedStoragePath } from '@/lib/asset-constants';
+import { safeFetch } from '@/lib/safe-fetch';
 import { randomUUID } from 'crypto';
 import type { CollectionField } from '@/types';
+
+const ASSET_DOWNLOAD_TIMEOUT_MS = 30_000;
 
 interface UploadedAsset {
   id: string;
@@ -57,29 +62,38 @@ function extractFilenameFromUrl(url: string): string {
   return '';
 }
 
+/** Download a public URL as a File; base64 data-image URIs are decoded locally. */
+async function downloadAssetFile(url: string): Promise<File | null> {
+  if (isDataImageUrl(url)) return dataUriToFile(url);
+
+  const response = await safeFetch(sanitizeUrl(url), {
+    headers: { 'User-Agent': 'Ycode-CSV-Import/1.0' },
+    timeoutMs: ASSET_DOWNLOAD_TIMEOUT_MS,
+    maxBytes: MAX_UPLOAD_FILE_SIZE,
+  });
+
+  if (!response.ok) {
+    console.error(`Failed to fetch asset from URL: ${url}, status: ${response.status}`);
+    return null;
+  }
+
+  const contentType = response.headers.get('content-type') || 'application/octet-stream';
+
+  let filename = extractFilenameFromUrl(url);
+  if (!filename) {
+    const ext = contentType.split('/')[1]?.split(';')[0] || 'bin';
+    filename = `imported-${Date.now()}.${ext}`;
+  }
+
+  return new File([new Uint8Array(response.body)], filename, { type: contentType });
+}
+
 /** Download a file from a URL and upload it to the asset manager. */
 async function downloadAndUploadAsset(url: string): Promise<UploadedAsset | null> {
   try {
-    const response = await fetch(sanitizeUrl(url), {
-      headers: { 'User-Agent': 'Ycode-CSV-Import/1.0' },
-    });
+    const file = await downloadAssetFile(url);
+    if (!file) return null;
 
-    if (!response.ok) {
-      console.error(`Failed to fetch asset from URL: ${url}, status: ${response.status}`);
-      return null;
-    }
-
-    const contentType = response.headers.get('content-type') || 'application/octet-stream';
-
-    let filename = extractFilenameFromUrl(url);
-    if (!filename) {
-      const ext = contentType.split('/')[1]?.split(';')[0] || 'bin';
-      filename = `imported-${Date.now()}.${ext}`;
-    }
-
-    // Use arrayBuffer directly — avoids the extra blob→File copy
-    const buffer = await response.arrayBuffer();
-    const file = new File([buffer], filename, { type: contentType });
     const asset = await uploadFile(file, 'csv-import');
 
     if (!asset) {
@@ -283,6 +297,10 @@ export async function POST(request: NextRequest) {
 
     if (!importId) {
       return noCache({ error: 'importId is required' }, 400);
+    }
+
+    if (batchStoragePath !== undefined && (typeof batchStoragePath !== 'string' || !isGeneratedStoragePath(batchStoragePath))) {
+      return noCache({ error: 'Invalid batchStoragePath' }, 400);
     }
 
     let importJob = await getImportById(importId);
@@ -600,7 +618,7 @@ export async function POST(request: NextRequest) {
       await completeImport(importJob.id, processedCount, failedCount, errors);
 
       // Clean up the CSV file from storage
-      if (csvMeta?.storage_path) {
+      if (csvMeta?.storage_path && isGeneratedStoragePath(csvMeta.storage_path)) {
         try {
           const supabase = supabaseForCleanup || await getSupabaseAdmin();
           if (supabase) {

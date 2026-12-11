@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase-server';
 import { createAsset } from '@/lib/repositories/assetRepository';
-import { STORAGE_BUCKET, getDisplayName } from '@/lib/asset-constants';
+import { uploadFile } from '@/lib/file-upload';
+import { resolveUploadMimeType } from '@/lib/asset-utils';
+import { STORAGE_BUCKET, getDisplayName, isGeneratedStoragePath } from '@/lib/asset-constants';
 
 export const runtime = 'nodejs';
 
@@ -30,10 +32,42 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (typeof storagePath !== 'string' || !isGeneratedStoragePath(storagePath)) {
+      return NextResponse.json({ error: 'Invalid storage path' }, { status: 400 });
+    }
+
+    const resolvedMimeType = resolveUploadMimeType(mimeType, filename);
+    if (!resolvedMimeType) {
+      return NextResponse.json({ error: 'This file type is not supported' }, { status: 400 });
+    }
+
     const supabase = await getSupabaseAdmin();
 
     if (!supabase) {
       return NextResponse.json({ error: 'Supabase not configured' }, { status: 500 });
+    }
+
+    // SVGs are stored as sanitized inline markup, never as raw storage files.
+    if (resolvedMimeType === 'image/svg+xml') {
+      const { data: blob, error: downloadError } = await supabase.storage
+        .from(STORAGE_BUCKET)
+        .download(storagePath);
+      if (downloadError || !blob) {
+        return NextResponse.json({ error: 'Uploaded file not found' }, { status: 400 });
+      }
+
+      const asset = await uploadFile(
+        new File([blob], filename, { type: resolvedMimeType }),
+        source,
+        customName,
+        assetFolderId
+      );
+      await supabase.storage.from(STORAGE_BUCKET).remove([storagePath]);
+
+      if (!asset) {
+        return NextResponse.json({ error: 'Failed to register asset' }, { status: 500 });
+      }
+      return NextResponse.json({ data: asset }, { status: 200 });
     }
 
     const { data: urlData } = supabase.storage
@@ -45,7 +79,7 @@ export async function POST(request: NextRequest) {
       storage_path: storagePath,
       public_url: urlData.publicUrl,
       file_size: fileSize,
-      mime_type: mimeType,
+      mime_type: resolvedMimeType,
       source,
       asset_folder_id: assetFolderId,
     });

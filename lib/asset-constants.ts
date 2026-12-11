@@ -41,6 +41,8 @@ export const ALLOWED_MIME_TYPES: Record<AssetCategory, string[]> = {
     'image/avif',
     'image/bmp',
     'image/tiff',
+    'image/x-icon',
+    'image/vnd.microsoft.icon',
   ],
   videos: [
     'video/mp4',
@@ -75,6 +77,47 @@ export const ALLOWED_MIME_TYPES: Record<AssetCategory, string[]> = {
 };
 
 /**
+ * File extensions of the allowed MIME types, used when an upload only carries
+ * a generic type (e.g. `application/octet-stream`).
+ */
+export const ASSET_EXTENSION_MIME_TYPES: Record<string, string> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  avif: 'image/avif',
+  bmp: 'image/bmp',
+  tif: 'image/tiff',
+  tiff: 'image/tiff',
+  ico: 'image/x-icon',
+  svg: 'image/svg+xml',
+  mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  mpeg: 'video/mpeg',
+  mpg: 'video/mpeg',
+  webm: 'video/webm',
+  ogv: 'video/ogg',
+  mov: 'video/quicktime',
+  avi: 'video/x-msvideo',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
+  oga: 'audio/ogg',
+  weba: 'audio/webm',
+  aac: 'audio/aac',
+  pdf: 'application/pdf',
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  ppt: 'application/vnd.ms-powerpoint',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  txt: 'text/plain',
+  csv: 'text/csv',
+};
+
+/**
  * Default placeholder assets for when asset_id is null
  */
 export const DEFAULT_ASSETS = {
@@ -101,8 +144,14 @@ export function getAcceptString(category?: AssetCategory): string {
 export function generateStoragePath(filename: string, folder: string = STORAGE_FOLDERS.WEBSITE): string {
   const timestamp = Date.now();
   const random = Math.random().toString(36).substring(2, 15);
-  const fileExtension = filename.split('.').pop() || '';
+  const fileExtension = (filename.split('.').pop() || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   return `${folder}/${timestamp}-${random}.${fileExtension}`;
+}
+
+/** True when `path` has the shape produced by {@link generateStoragePath} for `folder`. */
+export function isGeneratedStoragePath(path: string, folder: string = STORAGE_FOLDERS.WEBSITE): boolean {
+  if (!path.startsWith(`${folder}/`)) return false;
+  return /^\d+-[a-z0-9]*\.[a-z0-9]*$/.test(path.slice(folder.length + 1));
 }
 
 /** Extract the display name from a filename (strip extension) */

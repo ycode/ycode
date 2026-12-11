@@ -19,6 +19,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import sharp from 'sharp';
 import { base62ToUuid } from '@/lib/convertion-utils';
 import { getAssetProxyUrl, getInlineSvgAssetUrl, isAssetOfType, withSvgIntrinsicSize, ASSET_CATEGORIES } from '@/lib/asset-utils';
+import { getAssetSecurityHeaders } from '@/lib/asset-response-headers';
 import { getAssetForProxy } from '@/lib/repositories/assetRepository';
 import { getSupabaseAdmin } from '@/lib/supabase-server';
 import { STORAGE_BUCKET } from '@/lib/asset-constants';
@@ -98,10 +99,7 @@ export async function GET(
         status: 200,
         headers: {
           'Content-Type': 'image/svg+xml; charset=utf-8',
-          // Defense in depth: never let a user-uploaded SVG run scripts in
-          // our origin if something embeds it as a document instead of an <img>.
-          'Content-Security-Policy': "script-src 'none'",
-          'X-Content-Type-Options': 'nosniff',
+          ...getAssetSecurityHeaders(asset.mime_type),
         },
       });
     }
@@ -110,6 +108,8 @@ export async function GET(
     if (canonicalPath && requestedName !== canonicalPath.split('/').slice(3).join('/')) {
       return redirectToCanonical(canonicalPath);
     }
+
+    const fileName = name[name.length - 1];
 
     const supabase = await getSupabaseAdmin();
     if (!supabase) {
@@ -167,12 +167,14 @@ export async function GET(
           : pipeline.webp({ quality: transform.quality });
 
         const resized = await pipeline.toBuffer();
+        const outputType = isAvif ? 'image/avif' : 'image/webp';
 
         return new Response(new Uint8Array(resized), {
           status: 200,
           headers: {
-            'Content-Type': isAvif ? 'image/avif' : 'image/webp',
+            'Content-Type': outputType,
             'Content-Length': resized.length.toString(),
+            ...getAssetSecurityHeaders(outputType),
           },
         });
       } catch {
@@ -184,6 +186,7 @@ export async function GET(
           headers: {
             'Content-Type': asset.mime_type || 'application/octet-stream',
             'Content-Length': buffer.length.toString(),
+            ...getAssetSecurityHeaders(asset.mime_type, fileName),
           },
         });
       }
@@ -195,6 +198,7 @@ export async function GET(
     const headers = new Headers({
       'Content-Type': asset.mime_type || 'application/octet-stream',
       'Accept-Ranges': 'bytes',
+      ...getAssetSecurityHeaders(asset.mime_type, fileName),
     });
 
     const contentRange = response.headers.get('content-range');

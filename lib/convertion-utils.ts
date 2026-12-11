@@ -63,6 +63,8 @@ export function mimeToExtension(mimeType: string): string {
     'image/avif': 'avif',
     'image/bmp': 'bmp',
     'image/tiff': 'tiff',
+    'image/x-icon': 'ico',
+    'image/vnd.microsoft.icon': 'ico',
     'image/svg+xml': 'svg',
     'video/mp4': 'mp4',
     'video/mpeg': 'mpeg',

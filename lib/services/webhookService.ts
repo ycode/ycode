@@ -14,6 +14,10 @@ import {
   type Webhook,
   type WebhookEventType,
 } from '@/lib/repositories/webhookRepository';
+import { parsePublicUrl, safeFetch } from '@/lib/safe-fetch';
+
+const WEBHOOK_TIMEOUT_MS = 10_000;
+const WEBHOOK_RESPONSE_MAX_BYTES = 4 * 1024;
 
 // =============================================================================
 // Types
@@ -46,6 +50,52 @@ export interface WebhookPayload {
  */
 export function generateWebhookSignature(payload: string, secret: string): string {
   return createHmac('sha256', secret).update(payload).digest('hex');
+}
+
+// =============================================================================
+// Delivery
+// =============================================================================
+
+export interface WebhookResponse {
+  status: number;
+  ok: boolean;
+  /** Start of the response body, for delivery logs. */
+  body: string;
+}
+
+/**
+ * Whether webhooks may target private or LAN addresses, e.g. an automation
+ * tool on the same Docker network. Off unless `ALLOW_PRIVATE_WEBHOOK_URLS=true`.
+ */
+export function allowsPrivateWebhookUrls(): boolean {
+  return process.env.ALLOW_PRIVATE_WEBHOOK_URLS === 'true';
+}
+
+/** Parse a webhook URL that may be saved and called, or null when it is not allowed. */
+export function parseWebhookUrl(url: string): URL | null {
+  return parsePublicUrl(url, allowsPrivateWebhookUrls());
+}
+
+/**
+ * POST a JSON payload to a webhook URL. Only public http(s) targets are
+ * reached unless private addresses are allowed (see {@link allowsPrivateWebhookUrls});
+ * throws on blocked targets, timeouts and network errors.
+ */
+export async function postWebhook(
+  url: string,
+  payloadString: string,
+  headers: Record<string, string>
+): Promise<WebhookResponse> {
+  const response = await safeFetch(url, {
+    method: 'POST',
+    headers,
+    body: payloadString,
+    timeoutMs: WEBHOOK_TIMEOUT_MS,
+    maxBytes: WEBHOOK_RESPONSE_MAX_BYTES,
+    truncate: true,
+    allowPrivateNetwork: allowsPrivateWebhookUrls(),
+  });
+  return { status: response.status, ok: response.ok, body: response.text() };
 }
 
 // =============================================================================
@@ -143,14 +193,10 @@ async function deliverToWebhook(webhook: Webhook, event: WebhookEvent): Promise<
   const startTime = Date.now();
 
   try {
-    const response = await fetch(webhook.url, {
-      method: 'POST',
-      headers,
-      body: payloadString,
-    });
+    const response = await postWebhook(webhook.url, payloadString, headers);
 
     const duration = Date.now() - startTime;
-    const responseBody = await response.text();
+    const responseBody = response.body;
 
     // Update delivery log
     if (deliveryId) {

@@ -5,6 +5,9 @@ import { STORAGE_BUCKET, MAX_UPLOAD_FILE_SIZE, generateStoragePath } from '@/lib
 
 export const runtime = 'nodejs';
 
+/** Row batches of a collection import; stored temporarily, never registered as assets. */
+const IMPORT_BATCH_MIME_TYPE = 'application/json';
+
 /**
  * POST /ycode/api/files/presign
  * Generate a signed upload URL for direct browser-to-storage uploads.
@@ -27,7 +30,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const mimeError = validateCategoryMimeType(mimeType, category);
+    const mimeError = mimeType === IMPORT_BATCH_MIME_TYPE
+      ? null
+      : validateCategoryMimeType(mimeType, category, filename);
     if (mimeError) {
       return NextResponse.json({ error: mimeError }, { status: 400 });
     }
