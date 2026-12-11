@@ -128,6 +128,7 @@ export function getSvgIntrinsicSize(
 
 import type { Asset, AssetCategory, AssetCategoryFilter, Layer, Component, ComponentVariable } from '@/types';
 import {
+  ADDITIONAL_UPLOAD_MIME_TYPES,
   ASSET_CATEGORIES,
   ASSET_EXTENSION_MIME_TYPES,
   ALLOWED_MIME_TYPES,
@@ -170,13 +171,14 @@ export function normalizeMimeType(mimeType: string | null | undefined): string {
   return (mimeType || '').split(';')[0].trim().toLowerCase();
 }
 
-const ALLOWED_ASSET_MIME_TYPES = new Set(Object.values(ALLOWED_MIME_TYPES).flat());
+const ALLOWED_ASSET_MIME_TYPES = new Set([...Object.values(ALLOWED_MIME_TYPES).flat(), ...ADDITIONAL_UPLOAD_MIME_TYPES]);
 const GENERIC_MIME_TYPES = new Set(['', 'application/octet-stream', 'binary/octet-stream']);
 
 /**
  * Resolve the MIME type to store for an uploaded file. Types from
- * `ALLOWED_MIME_TYPES` are kept; generic ones are inferred from the file
- * extension. Returns null for anything else (HTML, XML, scripts, …).
+ * `ALLOWED_MIME_TYPES` and `ADDITIONAL_UPLOAD_MIME_TYPES` are kept; generic
+ * ones are inferred from the file extension. Returns null for anything else
+ * (HTML, XML, …).
  */
 export function resolveUploadMimeType(
   mimeType: string | null | undefined,

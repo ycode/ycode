@@ -23,9 +23,28 @@ test('allowed asset types are kept', () => {
 });
 
 test('active or unknown types are rejected', () => {
-  for (const type of ['text/html', 'application/xhtml+xml', 'text/xml', 'application/xml', 'application/javascript', 'text/javascript', 'application/json', 'image/heic']) {
+  for (const type of ['text/html', 'application/xhtml+xml', 'text/xml', 'application/xml', 'image/svg+xml-compressed', 'image/heic']) {
     assert.equal(resolveUploadMimeType(type, 'file.png'), null, type);
   }
+});
+
+test('code, data, font and archive files are accepted', () => {
+  assert.equal(resolveUploadMimeType('text/css; charset=utf-8', 'site.css'), 'text/css');
+  assert.equal(resolveUploadMimeType('text/javascript', 'app.js'), 'text/javascript');
+  assert.equal(resolveUploadMimeType('application/json', 'data.json'), 'application/json');
+  assert.equal(resolveUploadMimeType('font/woff2', 'inter.woff2'), 'font/woff2');
+  assert.equal(resolveUploadMimeType('application/octet-stream', 'inter.woff2'), 'font/woff2');
+  assert.equal(resolveUploadMimeType('', 'bundle.mjs'), 'text/javascript');
+  assert.equal(resolveUploadMimeType('application/zip', 'files.zip'), 'application/zip');
+  assert.equal(validateCategoryMimeType('text/css', null, 'site.css'), null);
+  assert.equal(validateCategoryMimeType('text/css', 'images', 'site.css'), 'Only image files are allowed');
+});
+
+test('code and data files are served as sandboxed downloads, fonts inline', () => {
+  for (const type of ['text/css', 'text/javascript', 'application/json', 'application/zip']) {
+    assert.equal(getAssetServeMode(type), 'attachment', type);
+  }
+  assert.equal(getAssetServeMode('font/woff2'), 'inline');
 });
 
 test('generic types are inferred from an allowed extension only', () => {
