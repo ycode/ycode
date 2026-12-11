@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { packTranslations, unpackTranslations } from '@/lib/translation-pack';
-import type { Translation } from '@/types';
+import { keyTranslations } from '@/lib/locale-runtime';
+import { packPageTranslations, packTranslations, unpackPageTranslations, unpackTranslations } from '@/lib/translation-pack';
+import type { Page, Translation } from '@/types';
 
 const row = (overrides: Partial<Translation>): Translation => ({
   id: 'row-id',
@@ -48,4 +49,33 @@ test('survives a JSON round trip', () => {
   const packed = packTranslations([row({}), row({ is_completed: false })]);
 
   assert.deepEqual(unpackTranslations(JSON.parse(JSON.stringify(packed))), unpackTranslations(packed));
+});
+
+const page = { id: 'page-1' } as Page;
+
+test('page data keeps only slug rows and its own SEO rows', () => {
+  const translations = keyTranslations([
+    row({}),
+    row({ source_type: 'page', source_id: 'page-1', content_key: 'seo:title', content_value: 'Titre' }),
+    row({ source_type: 'page', source_id: 'page-2', content_key: 'seo:title', content_value: 'Autre' }),
+    row({ source_type: 'page', source_id: 'page-1', content_key: 'layer:l-1:text', content_value: 'Bonjour' }),
+  ]);
+
+  const restored = unpackPageTranslations(JSON.parse(JSON.stringify(packPageTranslations({ page, translations }))));
+
+  assert.deepEqual(Object.keys(restored.translations ?? {}).sort(), ['cms:item-1:field:key:slug', 'page:page-1:seo:title']);
+  assert.equal(restored.translations?.['page:page-1:seo:title'].content_value, 'Titre');
+  assert.deepEqual(restored.page, page);
+});
+
+test('page data without translations stays without them', () => {
+  const data: { page: Page; translations?: Record<string, Translation> } = { page };
+
+  assert.equal(unpackPageTranslations(packPageTranslations(data)).translations, undefined);
+});
+
+test('reads page data cached before translations were packed', () => {
+  const translations = keyTranslations([row({})]);
+
+  assert.equal(unpackPageTranslations({ page, translations } as never).translations, translations);
 });

@@ -7,7 +7,8 @@
  * completion flag: about a third of the size of rows trimmed to those fields.
  */
 
-import type { Translation, TranslationContentType, TranslationSourceType } from '@/types';
+import { keyTranslations, slimTranslations } from '@/lib/locale-runtime';
+import type { Page, Translation, TranslationContentType, TranslationSourceType } from '@/types';
 
 /** `[source_id, content_value, is_completed ? 1 : 0]` */
 type PackedTranslationRow = [string, string, 0 | 1];
@@ -63,4 +64,32 @@ export function unpackTranslations(packed: PackedTranslations): Translation[] {
     }
   }
   return rows;
+}
+
+type WithTranslations = { page: Page; translations?: Record<string, Translation> };
+
+/** Page data as stored in the data cache, with its translations packed. */
+export type CachedPageData<T extends WithTranslations> = Omit<T, 'translations'> & {
+  translations?: PackedTranslations;
+};
+
+/**
+ * Prepare page data for the data cache. Text is already baked into the
+ * layers, so only the slug and SEO rows are kept (see `slimTranslations`).
+ */
+export function packPageTranslations<T extends WithTranslations>(data: T): CachedPageData<T> {
+  const { translations, ...rest } = data;
+  const slimmed = slimTranslations(translations, { seoForPageId: data.page.id });
+  return { ...rest, translations: slimmed && packTranslations(Object.values(slimmed)) };
+}
+
+/** Reverse of {@link packPageTranslations}. */
+export function unpackPageTranslations<T extends WithTranslations>(data: CachedPageData<T>): T {
+  // Entries cached before translations were packed hold the keyed map; the
+  // data cache outlives deployments.
+  const translations: PackedTranslations | Record<string, Translation> | undefined = data.translations;
+  return {
+    ...data,
+    translations: Array.isArray(translations) ? keyTranslations(unpackTranslations(translations)) : translations,
+  } as T;
 }

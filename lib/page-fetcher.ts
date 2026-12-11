@@ -8,10 +8,9 @@ import { getItemWithValues, getItemValues, getItemsWithValuesByIds, getItemIdsBy
 import { getValuesByItemIds } from '@/lib/repositories/collectionItemValueRepository';
 import { getFieldsByCollectionId } from '@/lib/repositories/collectionFieldRepository';
 import { enrichItemsWithCountValues } from '@/lib/repositories/collectionCountRepository';
-import { getCmsTranslationsForItems, getPageTranslationsForLocale } from '@/lib/repositories/translationRepository';
-import { getTranslatableKey, keyTranslations, slimTranslations, translatePageCustomCode } from '@/lib/locale-runtime';
-import { loadLocaleScaffoldTranslations } from '@/lib/slug-translations-cache';
-import { packTranslations, unpackTranslations, type PackedTranslations } from '@/lib/translation-pack';
+import { getLocaleScaffoldTranslations, getCmsTranslationsForItems, getPageTranslationsForLocale } from '@/lib/repositories/translationRepository';
+import { getTranslatableKey, slimTranslations, translatePageCustomCode } from '@/lib/locale-runtime';
+import { packPageTranslations, unpackPageTranslations, type CachedPageData } from '@/lib/translation-pack';
 import type { Page, PageFolder, PageLayers, PageSettings, Component, ComponentVariable, CollectionItemWithValues, CollectionField, Layer, CollectionPaginationMeta, Translation, Locale } from '@/types';
 import { getCollectionVariable, getClassesString, resolveFieldValue, evaluateVisibility, evaluateCondition, getLayerHtmlTag, filterDisabledSliderLayers, applyCustomAttributesToHtml, isTextContentLayer } from '@/lib/layer-utils';
 import { isFieldVariable, isAssetVariable, createDynamicTextVariable, createDynamicRichTextVariable, createAssetVariable, getDynamicTextContent, getVariableStringValue, getAssetId, resolveDesignStyles } from '@/lib/variable-utils';
@@ -179,32 +178,16 @@ export function slimPageData(data: PageData): PageData {
   };
 }
 
-export type PageDataCore = Omit<PageData, 'pageLayers' | 'translations'> & {
-  translations?: PackedTranslations;
-};
+export type PageDataCore = CachedPageData<Omit<PageData, 'pageLayers'>>;
 
-/**
- * Split page data into two data-cache entries, each under the 2 MB limit.
- * Translations are already baked into the layers, so the core keeps only the
- * slug and SEO rows (see `slimTranslations`), packed: a locale's slug rows on
- * a site with thousands of CMS items would otherwise fill the entry alone.
- */
+/** Split page data into two data-cache entries, each under the 2 MB limit. */
 export function splitPageData(data: PageData): { core: PageDataCore; layers: Layer[] } {
-  const { pageLayers, translations, ...rest } = slimPageData(data);
-  const slimmed = slimTranslations(translations, { seoForPageId: data.page.id });
-  const core: PageDataCore = { ...rest, translations: slimmed && packTranslations(Object.values(slimmed)) };
-  return { core, layers: pageLayers.layers || [] };
+  const { pageLayers, ...rest } = slimPageData(data);
+  return { core: packPageTranslations(rest), layers: pageLayers.layers || [] };
 }
 
 export function reassemblePageData(core: PageDataCore, layers: Layer[]): PageData {
-  // Entries cached before translations were packed hold the keyed map; the
-  // data cache outlives deployments.
-  const translations: PackedTranslations | Record<string, Translation> | undefined = core.translations;
-  return {
-    ...core,
-    pageLayers: { layers } as PageLayers,
-    translations: Array.isArray(translations) ? keyTranslations(unpackTranslations(translations)) : translations,
-  };
+  return { ...unpackPageTranslations<Omit<PageData, 'pageLayers'>>(core), pageLayers: { layers } as PageLayers };
 }
 
 /**
@@ -264,6 +247,12 @@ function matchDynamicPagePattern(urlPath: string, patternPath: string): string |
 }
 
 /**
+ * The locale scaffold, loaded once per request: the page data, its metadata
+ * and the document head each load the locale's translations.
+ */
+const loadLocaleScaffold = cache(getLocaleScaffoldTranslations);
+
+/**
  * Load translations for a locale from the database
  * @param localeCode - The locale code (e.g., "fr", "en")
  * @param isPublished - Whether to fetch published translations
@@ -302,7 +291,7 @@ export async function loadTranslationsForLocale(
     // URL generation. Page content (text, SEO, custom code) and CMS content
     // dominate large multilingual sites, so they are loaded on demand for the
     // rendered page (`ensurePageTranslations`) and items (`ensureCmsTranslations`).
-    const scaffold = await loadLocaleScaffoldTranslations(locale.id, isPublished, tenantId);
+    const scaffold = await loadLocaleScaffold(locale.id, isPublished, tenantId);
 
     const translationsMap: Record<string, Translation> = {};
     for (const translation of scaffold) {

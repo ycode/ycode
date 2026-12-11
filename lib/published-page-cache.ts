@@ -5,6 +5,7 @@ import { buildAllPagesTag, buildRouteTag } from '@/lib/cache-tags';
 import { getDocumentSlugPath } from '@/lib/document-path';
 import { fetchErrorPage, fetchPageByPathForMetadata, slimPageData } from '@/lib/page-fetcher';
 import { resolvePathLocaleCode } from '@/lib/resolve-html-lang';
+import { packPageTranslations, unpackPageTranslations } from '@/lib/translation-pack';
 import type { PageData } from '@/lib/page-fetcher';
 
 export type ErrorPageCode = 401 | 404;
@@ -28,14 +29,15 @@ export async function fetchCachedErrorPage(
     const localePath = slugPath ?? (errorCode === 404 ? getDocumentSlugPath() : undefined);
     const localeCode = localePath ? await resolvePathLocaleCode(localePath, true, tenantId) : null;
 
-    return await unstable_cache(
+    const cached = await unstable_cache(
       async () => {
         const data = await fetchErrorPage(errorCode, true, tenantId, localeCode ?? undefined, { throwOnError: true });
-        return data ? slimPageData(data) : null;
+        return data ? packPageTranslations(slimPageData(data)) : null;
       },
       [`error-${errorCode}`, tenantId ?? '', localeCode ?? ''],
       { tags: [buildAllPagesTag(tenantId)], revalidate: false }
     )();
+    return cached && unpackPageTranslations(cached);
   } catch (error) {
     console.error(`Failed to fetch error page ${errorCode}:`, error);
     return null;
@@ -46,13 +48,17 @@ export async function fetchCachedErrorPage(
  * Cached metadata-only lookup of a published page (no layer resolution).
  * Shared by the published page route and its layout so both read one entry.
  */
-export function fetchCachedPageForMetadata(
+export async function fetchCachedPageForMetadata(
   slugPath: string,
   tenantId?: string
 ): Promise<PageData | null> {
-  return unstable_cache(
-    async () => fetchPageByPathForMetadata(slugPath, true, undefined, tenantId),
+  const cached = await unstable_cache(
+    async () => {
+      const data = await fetchPageByPathForMetadata(slugPath, true, undefined, tenantId);
+      return data && packPageTranslations(data);
+    },
     [`metadata-/${slugPath}`, tenantId ?? ''],
     { tags: [buildRouteTag(tenantId, slugPath), buildAllPagesTag(tenantId)], revalidate: false }
   )();
+  return cached && unpackPageTranslations(cached);
 }
