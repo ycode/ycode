@@ -27,6 +27,7 @@ import { REF_PAGE_PREFIX, REF_COLLECTION_PREFIX, isCollectionItemKeyword, parseC
 import { getClassesString, hasPasswordFormLayer } from '@/lib/layer-utils';
 import { getPageCssUrl, shouldLinkPageCss } from '@/lib/page-css';
 import { buildGlobalsMetaMap, buildGlobalsValueMap } from '@/lib/collection-field-utils';
+import { omitLayerFormEmailNotification } from '@/lib/form-notification-utils';
 import { buildLocalizedPageUrls, getLocaleSwitchTarget, slimFoldersForLinks, slimPagesForLinks, type LocaleSwitchTarget, type LocalizedDynamicSlug } from '@/lib/page-utils';
 import { clientLinkTranslations, keyTranslations } from '@/lib/locale-runtime';
 import { loadSlugTranslationsForLocales } from '@/lib/slug-translations-cache';
@@ -208,7 +209,8 @@ function stripTextStylesForClient(textStyles: Layer['textStyles']): Layer['textS
  */
 function stripSSROnlyData(layers: Layer[], isItemTemplate = false): Layer[] {
   return layers.map(layer => {
-    const stripped: Layer = { ...layer };
+    // Form notification recipients are resolved server-side on submit and must stay private
+    const stripped: Layer = { ...omitLayerFormEmailNotification(layer) };
 
     delete stripped._collectionItemValues;
     delete stripped._collectionItemSlug;

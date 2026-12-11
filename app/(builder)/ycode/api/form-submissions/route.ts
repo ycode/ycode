@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse, after } from 'next/server';
 import {
   getAllFormSubmissions,
   getFormSummaries,
@@ -8,10 +8,12 @@ import {
 } from '@/lib/repositories/formSubmissionRepository';
 import { dispatchFormSubmittedEvent } from '@/lib/services/webhookService';
 import { sendFormSubmissionEmail, extractReplyToEmail } from '@/lib/services/emailService';
+import { getFormEmailNotification } from '@/lib/services/formNotificationService';
 import { processAppIntegrations } from '@/lib/apps/integration-service';
 import { noCache } from '@/lib/api-response';
 import { screenFormSubmission, stripHoneypotField } from '@/lib/form-spam-protection';
 import { getClientIp } from '@/lib/request-utils';
+import { resolvePublishedForCaller } from '@/lib/roles-server';
 
 // Disable caching for this route
 export const dynamic = 'force-dynamic';
@@ -57,6 +59,8 @@ export async function GET(request: NextRequest) {
  * - form_id: string (required)
  * - payload: object (required)
  * - metadata: object (optional - IP, user agent, etc.)
+ * - page_id, layer_id: string (optional - locate the form's notification settings)
+ * - published: boolean (optional - false reads draft form settings, signed-in users only)
  */
 export async function POST(request: NextRequest) {
   try {
@@ -119,26 +123,38 @@ export async function POST(request: NextRequest) {
       metadata,
     });
 
-    // Send email notification if enabled (fire and forget)
-    if (body.email?.enabled && body.email?.to) {
-      // Extract reply-to email from form payload (first email field found)
-      const replyTo = extractReplyToEmail(payload);
+    // The recipient always comes from the stored form layer, never from the request
+    const notificationLookup = {
+      formId: String(body.form_id),
+      pageId: typeof body.page_id === 'string' ? body.page_id : undefined,
+      layerId: typeof body.layer_id === 'string' ? body.layer_id : undefined,
+      isPublished: await resolvePublishedForCaller(body.published),
+    };
 
-      sendFormSubmissionEmail(
-        body.email.to,
-        body.email.subject || `New form submission: ${body.form_id}`,
-        {
-          formId: body.form_id,
-          submissionId: submission.id,
-          payload,
-          metadata: {
-            ...metadata,
-            submitted_at: submission.created_at,
-          },
-          replyTo,
-        }
-      );
-    }
+    after(async () => {
+      try {
+        const notification = await getFormEmailNotification(notificationLookup);
+        if (!notification) return;
+
+        await sendFormSubmissionEmail(
+          notification.to,
+          notification.subject || `New form submission: ${body.form_id}`,
+          {
+            formId: body.form_id,
+            submissionId: submission.id,
+            payload,
+            metadata: {
+              ...metadata,
+              submitted_at: submission.created_at,
+            },
+            // Reply to the first email address found in the submission
+            replyTo: extractReplyToEmail(payload),
+          }
+        );
+      } catch (error) {
+        console.error('Error sending form submission notification:', error);
+      }
+    });
 
     // Process app integrations (fire and forget)
     processAppIntegrations(body.form_id, submission.id, payload);

@@ -9,6 +9,7 @@ import { getAllPages } from '@/lib/repositories/pageRepository';
 import { getAllPageFolders } from '@/lib/repositories/pageFolderRepository';
 import { renderCollectionItemsToHtml, loadTranslationsForLocale } from '@/lib/page-fetcher';
 import { noCache } from '@/lib/api-response';
+import { resolvePublishedForCaller } from '@/lib/roles-server';
 import { compareDateFilter, isDateFieldType, isDatePreset, parseItemIdList, resolveDateFilterValue } from '@/lib/collection-field-utils';
 import { fetchAllRows } from '@/lib/supabase-constants';
 import type { Layer, CollectionItem, CollectionItemWithValues } from '@/types';
@@ -607,6 +608,7 @@ async function getFieldValuesForItems(
  * - limit?: number
  * - offset?: number
  * - localeCode?: string
+ * - published?: boolean (false reads drafts; requires a signed-in user)
  */
 export async function POST(
   request: NextRequest,
@@ -629,7 +631,7 @@ export async function POST(
       localeCode,
       collectionLayerClasses,
       collectionLayerTag,
-      published: isPublished = true,
+      published: requestedPublished,
       isPreview = false,
       pageCollectionItemId,
       pageCollectionSortedItemIds,
@@ -642,14 +644,16 @@ export async function POST(
       return noCache({ error: 'collectionLayerId is required' }, 400);
     }
 
+    const isPublished = await resolvePublishedForCaller(requestedPublished);
+
     // Collection fields, page/folder maps, and translations are needed only for
     // rendering and don't depend on the timezone or which items match. Fetch them
     // concurrently with the timezone lookup and the (slower) filter resolution so
     // they're off the critical path.
     const metadataPromise = Promise.all([
       getFieldsByCollectionId(collectionId, isPublished, { excludeComputed: true }),
-      getAllPages(),
-      getAllPageFolders(),
+      getAllPages({ is_published: isPublished }),
+      getAllPageFolders({ is_published: isPublished }),
       localeCode ? loadTranslationsForLocale(localeCode, isPublished) : Promise.resolve(null),
     ]);
     // Register a no-op rejection handler so bailing out early (empty result) or

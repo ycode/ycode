@@ -48,8 +48,8 @@ const COMPONENT_COLUMNS_WITHOUT_LAYERS =
 /**
  * Get all components (draft by default, excludes soft deleted)
  */
-export async function getAllComponents(isPublished: boolean = false): Promise<Component[]> {
-  const client = await getSupabaseAdmin();
+export async function getAllComponents(isPublished: boolean = false, tenantId?: string): Promise<Component[]> {
+  const client = await getSupabaseAdmin(tenantId);
   if (!client) {
     throw new Error('Failed to initialize Supabase client');
   }

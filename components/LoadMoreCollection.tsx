@@ -12,7 +12,7 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { ITEMS_INJECTED_EVENT, type ItemsInjectedDetail } from '@/components/FilterableCollection';
 import { resolvePaginationString } from '@/lib/pagination-text-utils';
-import type { CollectionPaginationMeta, CollectionItem, Layer } from '@/types';
+import type { CollectionPaginationMeta, Layer } from '@/types';
 
 interface LoadMoreCollectionProps {
   children: React.ReactNode;
@@ -92,10 +92,8 @@ export default function LoadMoreCollection({
       }
 
       const result = await response.json();
-      const { items, html, hasMore: nextHasMore } = result.data;
-      const newItemIds: string[] = Array.isArray(items)
-        ? (items as CollectionItem[]).map(item => item.id)
-        : [];
+      const { itemIds: loadedItemIds, html, hasMore: nextHasMore } = result.data;
+      const newItemIds: string[] = Array.isArray(loadedItemIds) ? loadedItemIds : [];
 
       const parent = markerRef.current?.parentElement;
       if (html && parent) {
@@ -129,7 +127,7 @@ export default function LoadMoreCollection({
         }
       }
 
-      setLoadedCount(prev => prev + items.length);
+      setLoadedCount(prev => prev + newItemIds.length);
       setHasMore(nextHasMore);
     } catch (error) {
       console.error('Load more failed:', error);

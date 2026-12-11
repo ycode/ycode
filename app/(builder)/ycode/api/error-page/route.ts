@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { fetchErrorPage } from '@/lib/page-fetcher';
+import { omitPageDataFormEmailNotifications } from '@/lib/form-notification-utils';
 import { parsePathnameForPageHead } from '@/lib/page-head-path';
 import { getSettingsByKeys } from '@/lib/repositories/settingsRepository';
 import { generateColorVariablesCss } from '@/lib/repositories/colorVariableRepository';
@@ -60,7 +61,7 @@ export async function GET(request: NextRequest) {
     ]);
 
     return NextResponse.json({
-      pageData,
+      pageData: published ? omitPageDataFormEmailNotifications(pageData) : pageData,
       css: settings[cssKey] || null,
       colorVariablesCss,
       ycodeBadge: settings.ycode_badge ?? true,

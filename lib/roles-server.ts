@@ -9,6 +9,7 @@
 import { getAuthUser } from '@/lib/supabase-auth';
 import { getSupabaseAdmin } from '@/lib/supabase-server';
 import { noCache } from '@/lib/api-response';
+import { resolvePublishedFlag } from '@/lib/published-data-access';
 import { hasMinRole, resolveRole, type UserRole } from '@/lib/roles';
 
 export interface CallerInfo {
@@ -55,6 +56,15 @@ export async function requireMinRole(minRole: UserRole) {
  */
 export async function requireManageMembers() {
   return requireMinRole('admin');
+}
+
+/**
+ * Resolve the `published` flag sent to a public endpoint. Draft reads are
+ * honored only for authenticated callers; everyone else gets published data.
+ */
+export async function resolvePublishedForCaller(requested: unknown): Promise<boolean> {
+  if (requested !== false) return true;
+  return resolvePublishedFlag(requested, (await getAuthUser()) !== null);
 }
 
 /**
