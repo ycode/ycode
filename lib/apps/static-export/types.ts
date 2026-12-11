@@ -17,7 +17,7 @@ export interface ExportConfig {
   outputTargets: OutputTarget[]
 
   // ---- Local target ----
-  /** Local output directory (absolute or relative to process.cwd()) */
+  /** Local output directory, relative to process.cwd() and inside `./out` */
   localPath: string
 
   // ---- S3 / S3-compatible target ----

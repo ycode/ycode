@@ -19,6 +19,7 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { Spinner } from '@/components/ui/spinner'
+import { isSecretPlaceholder } from '@/lib/apps/static-export/secrets'
 import type { ExportConfig, ExportJob, OutputTarget } from '@/lib/apps/static-export/types'
 
 const DEFAULT_CONFIG: ExportConfig = {
@@ -42,6 +43,23 @@ const TARGET_OPTIONS: Array<{ value: OutputTarget; label: string; hint: string }
 ]
 
 const TARGET_ORDER: OutputTarget[] = ['local', 's3', 'github']
+
+/** Merge settings returned by the API over the defaults so new fields stay populated. */
+function toConfigState(data: Partial<ExportConfig>): ExportConfig {
+  return {
+    ...DEFAULT_CONFIG,
+    ...data,
+    outputTargets:
+      Array.isArray(data.outputTargets) && data.outputTargets.length > 0
+        ? data.outputTargets
+        : DEFAULT_CONFIG.outputTargets,
+  }
+}
+
+/** Saved credentials come back as a placeholder; show them as an empty field. */
+function secretInputValue(value: string): string {
+  return isSecretPlaceholder(value) ? '' : value
+}
 
 // =============================================================================
 // Component
@@ -76,18 +94,7 @@ export default function StaticExportSettings() {
       const result = await response.json()
 
       if (result.data && Object.keys(result.data).length > 0) {
-        // Merge incoming data over defaults so any new fields stay populated.
-        const loaded: ExportConfig = {
-          ...DEFAULT_CONFIG,
-          ...result.data,
-          outputTargets:
-            Array.isArray(result.data.outputTargets) && result.data.outputTargets.length > 0
-              ? result.data.outputTargets
-              : DEFAULT_CONFIG.outputTargets,
-        }
-        setConfig(loaded)
-        setSavedConfig(loaded)
-        setIsConnected(true)
+        applySavedConfig(toConfigState(result.data))
       }
     } catch {
       // Not connected — that's fine
@@ -99,6 +106,30 @@ export default function StaticExportSettings() {
   // =========================================================================
   // Helpers
   // =========================================================================
+
+  const applySavedConfig = (saved: ExportConfig) => {
+    setConfig(saved)
+    setSavedConfig(saved)
+    setIsConnected(true)
+  }
+
+  /** Persist the current config; returns false (after showing a toast) on failure. */
+  const saveConfig = async (): Promise<boolean> => {
+    const response = await fetch('/ycode/api/apps/static-export/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(config),
+    })
+    const result = await response.json().catch(() => ({}))
+
+    if (!response.ok) {
+      toast.error(result.error || 'Failed to save settings')
+      return false
+    }
+
+    applySavedConfig(result.data ? toConfigState(result.data) : config)
+    return true
+  }
 
   const updateConfig = (updates: Partial<ExportConfig>) => {
     setConfig((prev) => ({ ...prev, ...updates }))
@@ -128,19 +159,8 @@ export default function StaticExportSettings() {
   const handleSave = async () => {
     setIsSaving(true)
     try {
-      const response = await fetch('/ycode/api/apps/static-export/settings', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(config),
-      })
-
-      if (response.ok) {
-        setSavedConfig({ ...config })
-        setIsConnected(true)
+      if (await saveConfig()) {
         toast.success('Settings saved')
-      } else {
-        const result = await response.json().catch(() => ({}))
-        toast.error(result.error || 'Failed to save settings')
       }
     } catch {
       toast.error('Failed to save settings')
@@ -208,16 +228,9 @@ export default function StaticExportSettings() {
     setIsExporting(true)
     setExportStatus(null)
     try {
-      if (hasChanges) {
-        const saveRes = await fetch('/ycode/api/apps/static-export/settings', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(config),
-        })
-        if (saveRes.ok) {
-          setSavedConfig({ ...config })
-          setIsConnected(true)
-        }
+      if (hasChanges && !(await saveConfig())) {
+        setIsExporting(false)
+        return
       }
 
       const response = await fetch('/ycode/api/apps/static-export/export', {
@@ -353,6 +366,9 @@ export default function StaticExportSettings() {
               onChange={(e) => updateConfig({ localPath: e.target.value })}
               className="font-mono text-xs"
             />
+            <FieldDescription>
+              A folder inside `./out` on this server, e.g. `./out` or `./out/site`.
+            </FieldDescription>
           </Field>
         )}
 
@@ -399,8 +415,12 @@ export default function StaticExportSettings() {
               <Input
                 id="s3-secret-key"
                 type="password"
-                placeholder="Enter your S3 secret key"
-                value={config.s3SecretKey}
+                placeholder={
+                  isSecretPlaceholder(savedConfig?.s3SecretKey)
+                    ? 'Saved — enter a new key to replace it'
+                    : 'Enter your S3 secret key'
+                }
+                value={secretInputValue(config.s3SecretKey)}
                 onChange={(e) => updateConfig({ s3SecretKey: e.target.value })}
                 className="font-mono text-xs"
               />
@@ -445,8 +465,12 @@ export default function StaticExportSettings() {
               <Input
                 id="github-token"
                 type="password"
-                placeholder="ghp_..."
-                value={config.githubToken}
+                placeholder={
+                  isSecretPlaceholder(savedConfig?.githubToken)
+                    ? 'Saved — enter a new token to replace it'
+                    : 'ghp_...'
+                }
+                value={secretInputValue(config.githubToken)}
                 onChange={(e) => updateConfig({ githubToken: e.target.value })}
                 className="font-mono text-xs"
               />

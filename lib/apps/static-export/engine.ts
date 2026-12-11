@@ -32,6 +32,7 @@ import type { Locale, Page, PageFolder, Translation } from '@/types'
 import { collectPublicAssets, collectSupabaseAssets } from './asset-bundler'
 import { getExportConfig, saveLastExportJob } from './config'
 import { buildDocument, SWIPER_CSS_PATH } from './document'
+import { urlPathToSafeKey } from './path-safety'
 import { pagePathFromOutputKey } from './paths'
 import {
   buildTranslationsMap,
@@ -57,6 +58,7 @@ import { createS3Writer } from './writers/s3'
  */
 const ABSOLUTE_ASSET_RE = /(?<=["'\s,=])\/(?=a\/[A-Za-z0-9]{22}\/|ycode\/layouts\/assets\/|swiper-minimal\.css)/g
 const INTERNAL_LINK_RE = /href="\/([^"]*?)"/g
+const PUBLIC_ASSET_URL_RE = /\/ycode\/layouts\/assets\/[A-Za-z0-9._/-]+/g
 
 function relativizePaths(html: string, outputKey: string): string {
   const depth = outputKey.split('/').length - 1
@@ -261,8 +263,8 @@ export async function exportSite(presetJobId?: string): Promise<ExportJob> {
           // Collect Ycode's built-in placeholder URLs referenced from this
           // page so we can ship them alongside the HTML for fully
           // self-contained hosting (collect before relativizing).
-          for (const match of html.matchAll(/\/ycode\/layouts\/assets\/[^"'\s)]+/g)) {
-            referencedAssetPaths.add(match[0])
+          for (const match of html.matchAll(PUBLIC_ASSET_URL_RE)) {
+            if (urlPathToSafeKey(match[0])) referencedAssetPaths.add(match[0])
           }
 
           // When a page contains a slider, bundle Ycode's minimal Swiper CSS

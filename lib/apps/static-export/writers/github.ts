@@ -17,6 +17,7 @@
  *   5. Fast-forward the branch ref (or create it if new).
  */
 
+import { filterSafeOutputFiles } from '../path-safety'
 import type { ExportConfig } from '../types'
 import type { OutputFile, Writer } from './types'
 
@@ -40,7 +41,7 @@ export async function createGithubWriter(config: ExportConfig): Promise<Writer> 
   return {
     name: 'github',
     async flush(files) {
-      return pushViaApi(config, files)
+      return pushViaApi(config, filterSafeOutputFiles(files))
     },
   }
 }
