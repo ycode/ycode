@@ -21,7 +21,14 @@ import { withSvgIntrinsicSize } from '@/lib/asset-utils'
 import { base62ToUuid } from '@/lib/convertion-utils'
 import { getSupabaseAdmin } from '@/lib/supabase-server'
 
+import { SWIPER_CSS_PATH } from './document'
+import { isPathInside, urlPathToSafeKey } from './path-safety'
 import { mediaContentType, type OutputFile } from './writers/types'
+
+/** Template placeholder folder under /public, the only nested folder that gets bundled. */
+const PUBLIC_ASSETS_DIR = 'ycode/layouts/assets'
+
+const STANDALONE_PUBLIC_FILES = new Set([SWIPER_CSS_PATH.replace(/^\/+/, '')])
 
 /**
  * SEO-proxy URL pattern Ycode emits for asset variables: `/a/<22-char hash>/<filename>`.
@@ -148,16 +155,35 @@ async function fetchAssetByProxyUrl(
 }
 
 /**
+ * Resolve a referenced /public URL to a file inside the bundleable public
+ * folders, or null when it points anywhere else.
+ */
+function resolvePublicAssetFile(publicDir: string, urlPath: string): { key: string; filePath: string } | null {
+  const key = urlPathToSafeKey(urlPath)
+  if (!key) return null
+  const filePath = path.resolve(publicDir, key)
+  const assetsDir = path.resolve(publicDir, PUBLIC_ASSETS_DIR)
+  const isStandaloneFile = STANDALONE_PUBLIC_FILES.has(key) && path.dirname(filePath) === publicDir
+  const isTemplateAsset = filePath !== assetsDir && isPathInside(assetsDir, filePath)
+  return isStandaloneFile || isTemplateAsset ? { key, filePath } : null
+}
+
+/**
  * Read referenced Ycode template placeholders from /public and append them
  * to the output list. Only the URLs actually used are pulled in.
  */
 export async function collectPublicAssets(urlPaths: string[]): Promise<OutputFile[]> {
-  const publicDir = path.join(process.cwd(), 'public')
+  const publicDir = path.resolve(process.cwd(), 'public')
   const out: OutputFile[] = []
   for (const urlPath of urlPaths) {
-    const relPath = urlPath.replace(/^\/+/, '')
+    const asset = resolvePublicAssetFile(publicDir, urlPath)
+    if (!asset) {
+      console.warn(`[Static Export] Skipping public asset outside the bundleable folders: ${JSON.stringify(urlPath)}`)
+      continue
+    }
+    const relPath = asset.key
     try {
-      const buf = await fs.readFile(path.join(publicDir, relPath))
+      const buf = await fs.readFile(asset.filePath)
       out.push({ key: relPath, body: buf, contentType: mediaContentType(relPath) })
     } catch (err) {
       console.warn(

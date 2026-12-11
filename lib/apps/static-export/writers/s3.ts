@@ -7,6 +7,7 @@
  * for S3-targeted exports — we surface a clear install hint.
  */
 
+import { filterSafeOutputFiles } from '../path-safety'
 import type { ExportConfig } from '../types'
 import type { Writer } from './types'
 
@@ -45,7 +46,7 @@ export async function createS3Writer(config: ExportConfig): Promise<Writer> {
     name: 's3',
     async flush(files) {
       let written = 0
-      for (const f of files) {
+      for (const f of filterSafeOutputFiles(files)) {
         await client.send(
           new PutObjectCommand({
             Bucket: config.s3Bucket,
