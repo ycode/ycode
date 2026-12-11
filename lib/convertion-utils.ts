@@ -78,6 +78,9 @@ export function mimeToExtension(mimeType: string): string {
     'audio/webm': 'weba',
     'audio/aac': 'aac',
     'application/pdf': 'pdf',
+    'text/javascript': 'js',
+    'application/javascript': 'js',
+    'application/x-zip-compressed': 'zip',
   };
 
   return map[mimeType] || mimeType.split('/').pop() || 'bin';
