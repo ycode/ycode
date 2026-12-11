@@ -27,6 +27,7 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useAssetsStore } from '@/stores/useAssetsStore';
+import { useRole } from '@/hooks/use-role';
 import type { SitemapSettings, SitemapMode, SitemapChangeFrequency, Asset } from '@/types';
 import { ARD_JSON_SETTING_KEY, getArdManifestError, serializeArdManifest } from '@/lib/ard-manifest';
 import { normalizeSitemapSettings } from '@/lib/sitemap-settings';
@@ -290,6 +291,7 @@ export default function GeneralSettingsPage() {
   }, []);
 
   // Reset project state
+  const { role } = useRole();
   const [showResetDialog, setShowResetDialog] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
 
@@ -526,36 +528,38 @@ export default function GeneralSettingsPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-10 bg-secondary/20 p-8 rounded-lg">
-              <div>
-                <FieldLegend>Danger zone</FieldLegend>
-              </div>
-
-              <div className="col-span-2 grid grid-cols-2 gap-5">
-
-                <div className="col-span-2 flex items-center gap-6">
-
-                  <div className="flex flex-col gap-2">
-                    <FieldLabel>
-                      Reset project
-                    </FieldLabel>
-                    <FieldDescription>
-                      Reset your project to a blank canvas. This will permanently delete all pages, CMS collections, assets, and settings.
-                    </FieldDescription>
-                    <div className="flex gap-2">
-                      <Button
-                        size="sm"
-                        variant="destructive"
-                        onClick={() => setShowResetDialog(true)}
-                      >
-                        Reset project
-                      </Button>
-                    </div>
-                  </div>
+            {role === 'owner' && (
+              <div className="grid grid-cols-3 gap-10 bg-secondary/20 p-8 rounded-lg">
+                <div>
+                  <FieldLegend>Danger zone</FieldLegend>
                 </div>
 
+                <div className="col-span-2 grid grid-cols-2 gap-5">
+
+                  <div className="col-span-2 flex items-center gap-6">
+
+                    <div className="flex flex-col gap-2">
+                      <FieldLabel>
+                        Reset project
+                      </FieldLabel>
+                      <FieldDescription>
+                        Reset your project to a blank canvas. This will permanently delete all pages, CMS collections, assets, and settings.
+                      </FieldDescription>
+                      <div className="flex gap-2">
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          onClick={() => setShowResetDialog(true)}
+                        >
+                          Reset project
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+
+                </div>
               </div>
-            </div>
+            )}
 
           </TabsContent>
 

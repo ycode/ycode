@@ -3,6 +3,7 @@ import { getKnexClient } from '@/lib/knex-client';
 import { getSupabaseAdmin } from '@/lib/supabase-server';
 import { STORAGE_BUCKET } from '@/lib/asset-constants';
 import { clearAllCache } from '@/lib/services/cacheService';
+import { requireMinRole } from '@/lib/roles-server';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -11,9 +12,12 @@ export const revalidate = 0;
  * POST /ycode/api/devtools/reset-db
  *
  * DANGEROUS: Deletes all tables in the public schema and empties storage buckets.
- * Authentication enforced by proxy.
+ * Owner only.
  */
 export async function POST() {
+  const caller = await requireMinRole('owner');
+  if ('status' in caller) return caller;
+
   try {
     console.log('[POST /ycode/api/devtools/reset-db] Starting database reset...');
 
