@@ -208,7 +208,7 @@ export async function getAssetById(id: string, isPublished: boolean = false, ten
   return data;
 }
 
-export type ProxyAsset = Pick<Asset, 'id' | 'filename' | 'storage_path' | 'mime_type' | 'content' | 'width' | 'height' | 'is_published'>;
+export type ProxyAsset = Pick<Asset, 'id' | 'filename' | 'storage_path' | 'file_size' | 'mime_type' | 'content' | 'width' | 'height' | 'is_published'>;
 
 /**
  * Fetch the fields the `/a/` proxy needs to serve an asset.
@@ -227,7 +227,7 @@ export async function getAssetForProxy(id: string, version?: string | null): Pro
 
   const { data, error } = await client
     .from('assets')
-    .select('id, filename, storage_path, mime_type, content, width, height, is_published')
+    .select('id, filename, storage_path, file_size, mime_type, content, width, height, is_published')
     .eq('id', id)
     .is('deleted_at', null)
     .limit(2);
