@@ -54,6 +54,22 @@ function isResizableBitmap(mimeType: string | null | undefined): boolean {
   return true;
 }
 
+/** Vercel's CDN does not cache function responses above 10 MB. */
+const EDGE_CACHEABLE_MAX_BYTES = 10_000_000;
+
+/**
+ * Files a CDN can't cache through this route: video and audio (players and
+ * crawlers fetch them with range requests, and 206 responses are not cached)
+ * and anything over the 10 MB limit. These redirect to Supabase Storage's CDN,
+ * so crawler re-fetches don't stream the whole file through the server each
+ * time. The redirect itself is cached (storage paths never change for an asset).
+ */
+function shouldRedirectToStorage(asset: { mime_type: string | null; file_size: number | null }): boolean {
+  const mimeType = asset.mime_type || '';
+  if (mimeType.startsWith('video/') || mimeType.startsWith('audio/')) return true;
+  return (asset.file_size ?? 0) > EDGE_CACHEABLE_MAX_BYTES;
+}
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ hash: string; name: string[] }> }
@@ -121,6 +137,14 @@ export async function GET(
       .getPublicUrl(asset.storage_path);
 
     const isImage = isAssetOfType(asset.mime_type, ASSET_CATEGORIES.IMAGES);
+    const transform = parseTransformParams(url.searchParams);
+
+    if (!(transform && isImage) && shouldRedirectToStorage(asset)) {
+      return new Response(null, {
+        status: 307,
+        headers: { Location: urlData.publicUrl },
+      });
+    }
 
     // Forward Range requests for media (video/audio). Safari refuses to play
     // a video unless the server responds with 206 Partial Content, so we proxy
@@ -136,7 +160,6 @@ export async function GET(
       return new Response('Not found', { status: 404 });
     }
 
-    const transform = parseTransformParams(url.searchParams);
     // Resize the fetched original in-process with sharp. GIFs are excluded via
     // isResizableBitmap — Sharp flattens animated frames into a single static
     // image, so they fall through and stream as raw bytes below.
