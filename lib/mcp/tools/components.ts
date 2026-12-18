@@ -63,6 +63,8 @@ import {
   broadcastComponentLayersUpdated,
 } from '@/lib/mcp/broadcast';
 import { buildOverrideValue, createOverrideContext } from '@/lib/mcp/instance-overrides';
+import { BINDABLE_TEXT_LAYER_NAMES, buildDynamicTextDoc, getFieldsCached, type FieldCache } from '@/lib/mcp/field-binding';
+import { GLOBALS_COLLECTION_ID } from '@/lib/collection-field-utils';
 import {
   bindingSourceEnum,
   designSchema,
@@ -121,6 +123,21 @@ function normalizeDefaultValue(value: unknown, type: z.infer<typeof variableType
       : { type: 'dynamic_text', data: { content: value } };
   }
   return value as ComponentVariableValue;
+}
+
+/** Replace a layer's text content, keeping its linked component-variable id so the layer stays linked. */
+function setLayerTextContent(layer: Layer, content: object): Layer {
+  return {
+    ...layer,
+    variables: {
+      ...layer.variables,
+      text: {
+        ...(layer.variables?.text?.id ? { id: layer.variables.text.id } : {}),
+        type: 'dynamic_rich_text',
+        data: { content },
+      },
+    },
+  };
 }
 
 function normalizeVariables(input: Array<z.infer<typeof variableUpdateSchema>>): ComponentVariable[] {
@@ -1087,9 +1104,13 @@ the batch_operations equivalent for components — use it to build or change a c
 internal structure. Use ref_id in add_layer to name layers, then reference them in
 later operations (e.g. a follow-up update_design op to style a just-added layer).
 
-OPERATIONS: add_layer, update_design, update_text, set_rich_text, update_image (asset and/or
-alt), update_link, update_settings (tag, id, name, hidden, attributes, embed code), apply_style,
-move_layer, delete_layer, link_variable. Put every change to one component in a single call.
+OPERATIONS: add_layer, update_design, update_text, set_dynamic_text, set_rich_text, update_image
+(asset and/or alt), update_link, update_settings (tag, id, name, hidden, attributes, embed code),
+apply_style, move_layer, delete_layer, link_variable. Put every change to one component in a single call.
+
+GLOBAL VARIABLES: set_dynamic_text puts site-wide global variables into a text layer of the
+master, e.g. segments "From " + { type: "field", field_id: <global id> } + " / month". Every
+instance then shows the global's current value.
 
 LINKING VARIABLES: A component variable does nothing until it is linked to a layer. Link it
 by passing variable_id on the add_layer operation, or with a separate link_variable operation.
@@ -1140,6 +1161,12 @@ Pass variant_id to target a specific named variant; omit it to update the primar
           layer_id: z.string().describe('Layer ID or ref_id'),
           asset_id: z.string().optional().describe('Asset ID from upload_asset. Omit to keep the current image and only change alt.'),
           alt: z.string().optional().describe('Image alt text for accessibility. Omit to keep the current alt.'),
+        }),
+        z.object({
+          type: z.literal('set_dynamic_text'),
+          layer_id: z.string().describe('Text / heading / richText layer ID or ref_id'),
+          segments: z.array(dynamicTextSegmentSchema).min(1)
+            .describe('Literal text interleaved with global variables ({ type: "field", field_id: <global variable ID> }).'),
         }),
         z.object({
           type: z.literal('set_rich_text'),
@@ -1207,6 +1234,7 @@ Pass variant_id to target a specific named variant; omit it to update the primar
         (component.variables ?? []).map((v) => [v.id, v]),
       );
       const results: Array<{ op: number; status: string; detail: string }> = [];
+      const fieldCache: FieldCache = new Map();
 
       for (let i = 0; i < operations.length; i++) {
         const op = operations[i];
@@ -1270,20 +1298,24 @@ Pass variant_id to target a specific named variant; omit it to update the primar
               const layerId = refMap.get(op.layer_id) || op.layer_id;
               const layer = findLayerById(layers, layerId);
               if (!layer) { results.push({ op: i, status: 'error', detail: `Layer "${op.layer_id}" not found` }); continue; }
-              layers = updateLayerById(layers, layerId, (l) => ({
-                ...l,
-                variables: {
-                  ...l.variables,
-                  // Preserve any linked component-variable id so setting content
-                  // does not accidentally unlink the layer.
-                  text: {
-                    ...(l.variables?.text?.id ? { id: l.variables.text.id } : {}),
-                    type: 'dynamic_rich_text',
-                    data: { content: getTiptapTextContent(op.text) },
-                  },
-                },
-              }));
+              layers = updateLayerById(layers, layerId, (l) => setLayerTextContent(l, getTiptapTextContent(op.text)));
               results.push({ op: i, status: 'ok', detail: `Set text on "${layer.customName || layer.name}"` });
+              break;
+            }
+
+            case 'set_dynamic_text': {
+              const layerId = refMap.get(op.layer_id) || op.layer_id;
+              const layer = findLayerById(layers, layerId);
+              if (!layer) { results.push({ op: i, status: 'error', detail: `Layer "${op.layer_id}" not found` }); continue; }
+              if (!BINDABLE_TEXT_LAYER_NAMES.has(layer.name)) {
+                results.push({ op: i, status: 'error', detail: `"${layer.customName || layer.name}" (${layer.name}) is not a text layer` });
+                continue;
+              }
+              const globals = await getFieldsCached(GLOBALS_COLLECTION_ID, fieldCache);
+              const built = buildDynamicTextDoc(op.segments, new Map(globals.map((g) => [g.id, g])), 'global', undefined);
+              if ('error' in built) { results.push({ op: i, status: 'error', detail: built.error }); continue; }
+              layers = updateLayerById(layers, layerId, (l) => setLayerTextContent(l, built.doc));
+              results.push({ op: i, status: 'ok', detail: `Set text with ${built.fieldCount} global variable(s) on "${layer.customName || layer.name}"` });
               break;
             }
 
@@ -1310,19 +1342,7 @@ Pass variant_id to target a specific named variant; omit it to update the primar
               const layer = findLayerById(layers, layerId);
               if (!layer) { results.push({ op: i, status: 'error', detail: `Layer "${op.layer_id}" not found` }); continue; }
               const tiptapDoc = buildTiptapDoc(op.blocks as RichTextBlock[]);
-              layers = updateLayerById(layers, layerId, (l) => ({
-                ...l,
-                variables: {
-                  ...l.variables,
-                  // Preserve any linked component-variable id so setting content
-                  // does not accidentally unlink the layer.
-                  text: {
-                    ...(l.variables?.text?.id ? { id: l.variables.text.id } : {}),
-                    type: 'dynamic_rich_text',
-                    data: { content: tiptapDoc },
-                  },
-                },
-              }));
+              layers = updateLayerById(layers, layerId, (l) => setLayerTextContent(l, tiptapDoc));
               results.push({ op: i, status: 'ok', detail: `Set rich text on "${layer.customName || layer.name}" (${op.blocks.length} blocks)` });
               break;
             }

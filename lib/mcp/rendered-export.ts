@@ -6,7 +6,8 @@
  * output matches what publishing would produce.
  */
 
-import { buildAnchorMap, fetchPageByPath, layerToHtml } from '@/lib/page-fetcher';
+import { buildAnchorMap, fetchPageByPath, layerToHtml, loadHtmlGlobals, resolveGlobalVariablesInLayers } from '@/lib/page-fetcher';
+import { mergeGlobalsIntoFieldData } from '@/lib/collection-field-utils';
 import { buildDynamicPageUrl, buildSlugPath } from '@/lib/page-utils';
 import { getFieldsByCollectionId } from '@/lib/repositories/collectionFieldRepository';
 import { getItemsWithValues } from '@/lib/repositories/collectionItemRepository';
@@ -58,7 +59,10 @@ export async function renderLayerHtml(input: RenderedExportInput): Promise<Rende
   const path = page.is_dynamic && itemSlug
     ? buildDynamicPageUrl(page, folders, itemSlug)
     : buildSlugPath(page, folders, 'page');
-  const data = await fetchPageByPath(path.replace(/^\//, ''), false);
+  const [data, globals] = await Promise.all([
+    fetchPageByPath(path.replace(/^\//, ''), false),
+    loadHtmlGlobals(false),
+  ]);
   if (!data) return { error: `Could not render ${path}${itemSlug ? ` (no item with slug "${itemSlug}"?)` : ''}.` };
 
   const layers = data.pageLayers.layers || [];
@@ -74,7 +78,7 @@ export async function renderLayerHtml(input: RenderedExportInput): Promise<Rende
   }
 
   const anchorMap = buildAnchorMap(layers);
-  const rawHtml = found.layers
+  const rawHtml = resolveGlobalVariablesInLayers(found.layers, globals)
     .map((layer) => layerToHtml(
       layer,
       undefined,
@@ -84,7 +88,7 @@ export async function renderLayerHtml(input: RenderedExportInput): Promise<Rende
       data.locale,
       data.translations,
       anchorMap,
-      undefined,
+      mergeGlobalsIntoFieldData(undefined, globals.data),
       data.collectionItem?.values,
       undefined,
       undefined,
