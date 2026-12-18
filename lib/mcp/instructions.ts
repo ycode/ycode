@@ -734,8 +734,9 @@ same condition model as set_collection_filters.
 
 **Global variables** (one value reused site-wide: prices, counts, "10 free generations"):
 list_global_variables / create_global_variable / update_global_variable. Put them into text on
-ANY page or component with set_dynamic_text source "global" (e.g. "Only " + price + " per photo"),
-or bind_layer_field / bind_field / set_component_instance with source "global". Replacing a
+ANY page with set_dynamic_text source "global" (e.g. "Only " + price + " per photo"), inside a
+component master with update_component_layers' set_dynamic_text op, or bind them with
+bind_layer_field / bind_field / set_component_instance with source "global". Replacing a
 hardcoded value across a site: find the layers with get_layers search, rewrite each with
 set_dynamic_text keeping the surrounding words, then update every locale's translation of those
 layers (see the localization guide). Changing the value is then one update_global_variable.

@@ -19,6 +19,7 @@ import {
 } from '@/lib/font-utils'
 import type { FontPreload } from '@/lib/font-utils'
 import { getLcpFontPreloads } from '@/lib/font-preload'
+import { loadHtmlGlobals } from '@/lib/page-fetcher'
 import { generateColorVariablesCss } from '@/lib/repositories/colorVariableRepository'
 import { getAssetById } from '@/lib/repositories/assetRepository'
 import { getPublishedFonts } from '@/lib/repositories/fontRepository'
@@ -157,6 +158,7 @@ export async function exportSite(presetJobId?: string): Promise<ExportJob> {
       publishedAt,
       globalCanonicalUrl,
       localeResult,
+      globals,
     ] = await Promise.all([
       client
         .from('page_folders')
@@ -175,6 +177,7 @@ export async function exportSite(presetJobId?: string): Promise<ExportJob> {
         .select('*')
         .eq('is_published', true)
         .is('deleted_at', null),
+      loadHtmlGlobals(true),
     ])
     if (folderResult.error) {
       throw new Error(`Failed to fetch folders: ${folderResult.error.message}`)
@@ -301,7 +304,7 @@ export async function exportSite(presetJobId?: string): Promise<ExportJob> {
     }
 
     {
-      const ctx: LocaleContext = { locale: defaultLocale, translations: {} }
+      const ctx: LocaleContext = { locale: defaultLocale, translations: {}, globals }
       for (const page of pages) {
         await renderPage(page, ctx)
       }
@@ -309,7 +312,7 @@ export async function exportSite(presetJobId?: string): Promise<ExportJob> {
 
     for (const locale of additionalLocales) {
       const translationsMap = translationsByLocale.get(locale.id) ?? {}
-      const ctx: LocaleContext = { locale, translations: translationsMap }
+      const ctx: LocaleContext = { locale, translations: translationsMap, globals }
       for (const page of pages) {
         await renderPage(page, ctx)
       }

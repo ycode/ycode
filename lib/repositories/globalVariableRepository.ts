@@ -42,9 +42,10 @@ function globalSignature(v: GlobalVariable): string {
  * while still returning fresh data on the next request.
  */
 export const getAllGlobalVariables = cache(async (
-  isPublished: boolean = false
+  isPublished: boolean = false,
+  tenantId?: string
 ): Promise<GlobalVariable[]> => {
-  const client = await getSupabaseAdmin();
+  const client = await getSupabaseAdmin(tenantId);
 
   if (!client) {
     throw new Error('Supabase not configured');

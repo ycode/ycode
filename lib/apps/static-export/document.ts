@@ -8,8 +8,9 @@
  * toggles.
  */
 
-import { layerToHtml, buildAnchorMap } from '@/lib/page-fetcher'
-import type { PageData } from '@/lib/page-fetcher'
+import { layerToHtml, buildAnchorMap, resolveGlobalVariablesInLayers } from '@/lib/page-fetcher'
+import type { HtmlGlobals, PageData } from '@/lib/page-fetcher'
+import { mergeGlobalsIntoFieldData } from '@/lib/collection-field-utils'
 import type { FontPreload } from '@/lib/font-utils'
 import { htmlDirFromLang } from '@/lib/html-lang'
 import type { HreflangAlternate } from '@/lib/hreflang-utils'
@@ -33,6 +34,8 @@ export interface PageRenderContext {
   translations: PageData['translations'] | undefined
   /** ID of the page being rendered — drives `aria-current` on active-page links. */
   pageId?: string
+  /** Site-wide global variables bound into text, links and media. */
+  globals?: HtmlGlobals
 }
 
 /**
@@ -54,8 +57,9 @@ export function renderPageBody(
   // Anchors reference layer IDs; build the lookup once so generateLinkHref
   // can resolve `#section` style anchors anywhere in the page.
   const anchorMap = buildAnchorMap(layers)
+  const renderedLayers = ctx.globals ? resolveGlobalVariablesInLayers(contentLayers, ctx.globals) : contentLayers
 
-  return contentLayers
+  return renderedLayers
     .map((layer) =>
       layerToHtml(
         layer,
@@ -66,7 +70,7 @@ export function renderPageBody(
         ctx.locale ?? null,
         ctx.translations,
         anchorMap,
-        undefined, // collectionItemData
+        mergeGlobalsIntoFieldData(undefined, ctx.globals?.data), // collectionItemData — globals only
         undefined, // pageCollectionItemData
         undefined, // assetMap — already resolved into the layer tree
         undefined, // layerDataMap

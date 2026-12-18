@@ -19,7 +19,7 @@ import { buildImageSizes, generateImageSrcset, getOptimizedImageUrl, getAssetPro
 import { resolveComponents, applyComponentOverrides } from '@/lib/resolve-components';
 import { createOnDemandComponentList, ensureReferencedComponents } from '@/lib/page-component-loader';
 import { getComponentVariantLayers } from '@/lib/component-variant-utils';
-import { isTiptapDoc, hasBlockElementsWithResolver, RESTRICTIVE_BLOCK_TAGS, getRichTextLayout, type RichTextLayout } from '@/lib/tiptap-utils';
+import { isTiptapDoc, hasBlockElementsWithResolver, hasVariableNode, RESTRICTIVE_BLOCK_TAGS, getRichTextLayout, type RichTextLayout } from '@/lib/tiptap-utils';
 import { castValue, parseMultiReferenceValue, remapLayerIdsForCollectionItem } from '@/lib/collection-utils';
 import { isValidUUID } from '@/lib/utils';
 import { DEFAULT_TEXT_STYLES, flattenTiptapParagraphs, getTextStyleClasses } from '@/lib/text-format-utils';
@@ -1505,15 +1505,50 @@ async function batchResolveReferenceFields(
  * item values so global-source bindings resolve at build time (published/preview SSR).
  */
 async function buildGlobalsMaps(
-  isPublished: boolean
+  isPublished: boolean,
+  tenantId?: string
 ): Promise<[Record<string, string>, Record<string, GlobalFieldMeta>]> {
   try {
-    const globals = await getAllGlobalVariables(isPublished);
+    const globals = await getAllGlobalVariables(isPublished, tenantId);
     return [buildGlobalsValueMap(globals), buildGlobalsMetaMap(globals)];
   } catch (error) {
     console.error('[page-fetcher] Failed to load global variables:', error);
     return [{}, {}];
   }
+}
+
+/** Site-wide global variables prepared for HTML output. */
+export interface HtmlGlobals {
+  data: Record<string, string>;
+  meta: Record<string, GlobalFieldMeta>;
+  timezone: string;
+}
+
+/** Load the global variables and site timezone used by `resolveGlobalVariablesInLayers`. */
+export async function loadHtmlGlobals(isPublished: boolean, tenantId?: string): Promise<HtmlGlobals> {
+  const [[data, meta], timezone] = await Promise.all([
+    buildGlobalsMaps(isPublished, tenantId),
+    getSettingByKey('timezone', tenantId).catch(() => null),
+  ]);
+  return { data, meta, timezone: (timezone as string | null) || 'UTC' };
+}
+
+const isGlobalVariableNode = (node: any) => node.attrs?.variable?.data?.source === 'global';
+
+/**
+ * Replace global variable pills in layer text with their values. `layerToHtml`
+ * renders pills as nothing; the live page resolves them in the renderer instead.
+ */
+export function resolveGlobalVariablesInLayers(layers: Layer[], globals: HtmlGlobals): Layer[] {
+  return layers.map((layer) => {
+    const children = layer.children ? resolveGlobalVariablesInLayers(layer.children, globals) : layer.children;
+    const text = layer.variables?.text;
+    if (text?.type === 'dynamic_rich_text' && hasVariableNode(text.data.content, isGlobalVariableNode)) {
+      const content = resolveRichTextVariables(text.data.content, globals.data, undefined, undefined, globals.timezone, globals.meta);
+      return { ...layer, children, variables: { ...layer.variables, text: { ...text, data: { ...text.data, content } } } };
+    }
+    return children === layer.children ? layer : { ...layer, children };
+  });
 }
 
 async function injectCollectionData(

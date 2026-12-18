@@ -13,7 +13,7 @@ import {
   fetchErrorPage,
   fetchPageByPath,
 } from '@/lib/page-fetcher'
-import type { PageData } from '@/lib/page-fetcher'
+import type { HtmlGlobals, PageData } from '@/lib/page-fetcher'
 import { buildSlugPath, buildLocalizedSlugPath } from '@/lib/page-utils'
 import { getTranslatableKey } from '@/lib/locale-runtime'
 import { findLcpTextFont, type LcpTextFont } from '@/lib/font-preload'
@@ -65,6 +65,8 @@ export interface LocaleContext {
   locale: Locale | null
   /** Translations for the active locale (empty for default). */
   translations: Record<string, Translation>
+  /** Published global variables (the same for every locale). */
+  globals?: HtmlGlobals
 }
 
 /**
@@ -182,6 +184,7 @@ async function renderResolved(
     locale: data.locale ?? ctx.locale ?? null,
     translations: data.translations ?? ctx.translations,
     pageId: page.id,
+    globals: ctx.globals,
   })
 
   // Page-level custom code lives at `page.settings.custom_code.{head,body}`.
