@@ -58,7 +58,7 @@ import { getAssetsByIds } from '@/lib/repositories/assetRepository';
 import { isVirtualAssetField, findDisplayField, hasDynamicDateRule, isDynamicDateCondition, buildGlobalsMetaMap, buildGlobalsValueMap, mergeGlobalsIntoFieldData, MULTI_ASSET_COLLECTION_ID, type GlobalFieldMeta } from '@/lib/collection-field-utils';
 import { getDefaultFormatId, isFormatValidForFieldType } from '@/lib/variable-format-utils';
 import type { DynamicVisibilityCondition, FieldVariable, AssetVariable, DynamicTextVariable, DynamicRichTextVariable, LinkSettings } from '@/types';
-import type { DesignColorVariable } from '@/types';
+import type { DesignColorVariable, GlobalVariable } from '@/types';
 
 // Cached map provider tokens for synchronous use inside layerToHtml.
 // Set by ensureMapTokens() before HTML generation begins.
@@ -1522,15 +1522,25 @@ export interface HtmlGlobals {
   data: Record<string, string>;
   meta: Record<string, GlobalFieldMeta>;
   timezone: string;
+  /** The global variables themselves, for `{{Globals.Name}}` in custom code. */
+  variables?: GlobalVariable[];
 }
 
 /** Load the global variables and site timezone used by `resolveGlobalVariablesInLayers`. */
 export async function loadHtmlGlobals(isPublished: boolean, tenantId?: string): Promise<HtmlGlobals> {
-  const [[data, meta], timezone] = await Promise.all([
-    buildGlobalsMaps(isPublished, tenantId),
+  const [variables, timezone] = await Promise.all([
+    getAllGlobalVariables(isPublished, tenantId).catch((error) => {
+      console.error('[page-fetcher] Failed to load global variables:', error);
+      return [] as GlobalVariable[];
+    }),
     getSettingByKey('timezone', tenantId).catch(() => null),
   ]);
-  return { data, meta, timezone: (timezone as string | null) || 'UTC' };
+  return {
+    data: buildGlobalsValueMap(variables),
+    meta: buildGlobalsMetaMap(variables),
+    timezone: (timezone as string | null) || 'UTC',
+    variables,
+  };
 }
 
 const isGlobalVariableNode = (node: any) => node.attrs?.variable?.data?.source === 'global';

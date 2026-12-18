@@ -582,23 +582,22 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(({
         return;
       }
 
-      // Mark that this update is coming from the editor
-      isInternalUpdateRef.current = true;
-
       // When withFormatting is enabled, emit full Tiptap JSON
       // Otherwise emit string format for backward compatibility
       const newValue = withFormatting
         ? editor.getJSON()
         : convertContentToValue(editor.getJSON());
 
-      if (withFormatting) {
-        if (JSON.stringify(newValue) !== JSON.stringify(valueRef.current)) {
-          onChangeRef.current(newValue);
-        }
-      } else {
-        if (newValue !== valueRef.current) {
-          onChangeRef.current(newValue);
-        }
+      const isChanged = withFormatting
+        ? JSON.stringify(newValue) !== JSON.stringify(valueRef.current)
+        : newValue !== valueRef.current;
+
+      // Only flag emitted values: the flag skips their echo in the value-sync
+      // effect, and a flag left set without an echo would drop the next
+      // external value
+      if (isChanged) {
+        isInternalUpdateRef.current = true;
+        onChangeRef.current(newValue);
       }
     },
     onCreate: ({ editor }) => {
@@ -625,8 +624,9 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(({
 
   // Update editor editable state when disabled prop changes
   useEffect(() => {
-    if (!editor) return;
-    editor.setEditable(!disabled);
+    if (!editor || editor.isDestroyed) return;
+    // No update event: it would emit the current doc, which may predate a new value prop
+    editor.setEditable(!disabled, false);
   }, [editor, disabled]);
 
   // Tiptap v3's useEditor no longer re-renders on every transaction, so toolbar
@@ -672,7 +672,9 @@ const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(({
 
   // Update editor content when value or fields change externally
   useEffect(() => {
-    if (!editor) return;
+    // useEditor recreates the editor when its options change (e.g. placeholder);
+    // the previous instance is destroyed before this render's effects run
+    if (!editor || editor.isDestroyed) return;
 
     // Skip updates when editor is disabled (e.g., during canvas text editing)
     if (!editor.isEditable) {

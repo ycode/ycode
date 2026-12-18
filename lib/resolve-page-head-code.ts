@@ -55,14 +55,13 @@ async function resolveHeadFromPage(
     return '';
   }
 
-  if (page.is_dynamic && collectionItem && collectionFields && collectionFields.length > 0) {
-    return resolveCustomCodePlaceholders(raw, collectionItem, collectionFields, isPublished, {
-      tenantId: options.tenantId,
-      primaryDomainUrl: options.primaryDomainUrl,
-    });
-  }
-
-  return raw;
+  return resolveCustomCodePlaceholders(
+    raw,
+    page.is_dynamic ? collectionItem : null,
+    collectionFields ?? [],
+    isPublished,
+    { tenantId: options.tenantId, primaryDomainUrl: options.primaryDomainUrl },
+  );
 }
 
 async function loadHreflangForPage(

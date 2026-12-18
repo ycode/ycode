@@ -697,6 +697,9 @@ export type FieldSourceType = 'page' | 'collection' | 'global';
 /** Sentinel collection id assigned to global-variable pseudo-fields. */
 export const GLOBALS_COLLECTION_ID = '__globals__';
 
+/** Prefix of global variable placeholders in custom code (`{{Globals.Name}}`). */
+export const GLOBALS_TOKEN_PREFIX = 'Globals';
+
 /**
  * Shape a global variable as a pseudo `CollectionField` so it can flow through
  * the existing field-group / selector / resolution machinery. The field id is
@@ -1215,8 +1218,8 @@ export function getEncodedFieldValue(fieldId: string | null | undefined, fieldGr
 
 /**
  * Resolve a selected field plus its relationship path (both field IDs) into a
- * `Field` / `Reference.Field` token name, as used by `{{...}}` placeholders.
- * Returns null when any hop in the path can't be resolved.
+ * `Field` / `Reference.Field` / `Globals.Name` token name, as used by `{{...}}`
+ * placeholders. Returns null when any hop in the path can't be resolved.
  */
 export function buildFieldTokenPath(
   fieldId: string,
@@ -1226,6 +1229,9 @@ export function buildFieldTokenPath(
 ): string | null {
   let currentField: CollectionField | undefined = rootFields.find(field => field.id === fieldId);
   if (!currentField) return null;
+  if (currentField.collection_id === GLOBALS_COLLECTION_ID) {
+    return `${GLOBALS_TOKEN_PREFIX}.${currentField.name}`;
+  }
 
   const names = [currentField.name];
   for (const relationshipFieldId of relationshipPath) {

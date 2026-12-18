@@ -9,7 +9,7 @@ import { buildFieldTokenPath, DISPLAYABLE_FIELD_TYPES, flattenFieldGroups, type 
 import type { Collection, CollectionField } from '@/types';
 
 interface CodeEditorFieldVariablesProps {
-  /** Collection fields available in this context — no button renders when empty. */
+  /** Collection fields and globals available in this context — no button renders when empty. */
   fieldGroups: FieldGroup[] | undefined;
   allFields: Record<string, CollectionField[]> | undefined;
   collections: Collection[] | undefined;
@@ -20,8 +20,9 @@ interface CodeEditorFieldVariablesProps {
 }
 
 /**
- * Overlay button for a `CodeEditor` that inserts a `{{Field}}` placeholder at
- * the cursor. Position it inside a `relative` wrapper around the editor.
+ * Overlay button for a `CodeEditor` that inserts a `{{Field}}` or
+ * `{{Globals.Name}}` placeholder at the cursor. Position it inside a
+ * `relative` wrapper around the editor.
  */
 export default function CodeEditorFieldVariables({
   fieldGroups,
@@ -63,7 +64,7 @@ export default function CodeEditorFieldVariables({
               variant="secondary"
               size="sm"
               className="h-6 w-6 p-0"
-              aria-label="Insert collection field"
+              aria-label="Insert variable"
             >
               <Icon name="database" className="size-2.5" />
             </Button>
