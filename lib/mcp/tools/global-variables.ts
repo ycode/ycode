@@ -27,7 +27,8 @@ export function registerGlobalVariableTools(server: McpServer) {
   server.tool(
     'list_global_variables',
     `List the site-wide global variables (name / type / value). Bind one into text on any page with
-set_dynamic_text or bind_layer_field using source "global" and field_id = the global's id.`,
+set_dynamic_text or bind_layer_field using source "global" and field_id = the global's id.
+In SEO fields use a <ycode-inline-variable> tag with source "global"; in custom code use {{Globals.Name}}.`,
     {},
     async () => {
       const variables = await getAllGlobalVariables();

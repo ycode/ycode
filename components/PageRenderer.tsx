@@ -588,14 +588,15 @@ export default async function PageRenderer({
     }
   }
 
-  // Extract custom body code from page settings and resolve placeholders for
-  // dynamic pages. Custom head code is injected by SiteDocumentLayout from
-  // the URL slug, so it is present in the real <head> of the SSR HTML.
-  const rawPageCustomCodeBody = page.settings?.custom_code?.body || '';
-
-  const pageCustomCodeBody = page.is_dynamic && collectionItem
-    ? await resolveCustomCodePlaceholders(rawPageCustomCodeBody, collectionItem, collectionFields, usePublishedData)
-    : rawPageCustomCodeBody;
+  // Extract custom body code from page settings and resolve CMS field (dynamic
+  // pages) and global variable placeholders. Custom head code is injected by
+  // SiteDocumentLayout from the URL slug, so it is present in the real <head>.
+  const pageCustomCodeBody = await resolveCustomCodePlaceholders(
+    page.settings?.custom_code?.body || '',
+    page.is_dynamic ? collectionItem : null,
+    collectionFields,
+    usePublishedData,
+  );
 
   const { bodyClasses, childLayers: rawChildLayers } = extractBodyLayer(resolvedLayers);
 
