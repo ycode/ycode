@@ -40,14 +40,14 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import Icon from '@/components/ui/icon';
 import { getPageIcon, isHomepage, buildSlugPath, buildFolderPath, folderHasIndexPage, generateUniqueSlug, generateSlug, sanitizeSlug, isReservedRootSlug } from '@/lib/page-utils';
 import { isAssetOfType, ASSET_CATEGORIES } from '@/lib/asset-utils';
-import { Textarea } from '@/components/ui/textarea';
 import { CodeEditor } from '@/components/ui/code-editor';
 import { useAsset } from '@/hooks/use-asset';
 import { useEditorStore } from '@/stores/useEditorStore';
 import RichTextEditor from './RichTextEditor';
 import { Separator } from '@/components/ui/separator';
 import { cn } from '@/lib/utils';
-import { getFieldIcon, IMAGE_FIELD_TYPES, RICH_TEXT_FIELD_TYPES, type FieldGroup as CollectionFieldGroup } from '@/lib/collection-field-utils';
+import { buildFieldGroups, getFieldIcon, IMAGE_FIELD_TYPES, RICH_TEXT_FIELD_TYPES, type FieldGroup as CollectionFieldGroup } from '@/lib/collection-field-utils';
+import { useGlobalsStore } from '@/stores/useGlobalsStore';
 import CodeEditorFieldVariables from './CodeEditorFieldVariables';
 
 export interface PageSettingsPanelHandle {
@@ -146,6 +146,7 @@ const PageSettingsPanel = React.forwardRef<PageSettingsPanelHandle, PageSettings
   const [nextPrevSortOrder, setNextPrevSortOrder] = useState<'asc' | 'desc'>('asc');
 
   const { collections, fields } = useCollectionsStore();
+  const globals = useGlobalsStore((state) => state.globals);
 
   const seoImageId = typeof seoImage === 'string' ? seoImage : null;
   const seoImageAsset = useAsset(seoImageId);
@@ -281,23 +282,18 @@ const PageSettingsPanel = React.forwardRef<PageSettingsPanelHandle, PageSettings
     ? stageForPublish
     : willBeHomepage || livePage?.is_publishable !== false;
 
-  // Get collection fields for variable insertion
-  const collectionFields = useMemo(() => {
-    if (!isDynamicPage) return [];
+  // Page collection fields (dynamic pages) and global variables offered in the
+  // SEO and custom code variable selectors
+  const variableFieldGroups = useMemo<CollectionFieldGroup[] | undefined>(() => {
     const activeCollectionId = collectionId || currentPage?.settings?.cms?.collection_id || '';
-    return fields[activeCollectionId] || [];
-  }, [isDynamicPage, collectionId, currentPage?.settings?.cms?.collection_id, fields]);
-
-  // Get available field variables for the selected collection
-  const customCodeVariables = useMemo(() => {
-    return collectionFields.map(field => `{{${field.name}}}`).join(', ');
-  }, [collectionFields]);
-
-  // Field group feeding the variable selector (reference fields expand into submenus)
-  const customCodeFieldGroups = useMemo<CollectionFieldGroup[] | undefined>(() => {
-    if (!isDynamicPage || collectionFields.length === 0) return undefined;
-    return [{ fields: collectionFields }];
-  }, [isDynamicPage, collectionFields]);
+    return buildFieldGroups({
+      parentCollectionLayers: [],
+      page: isDynamicPage ? { is_dynamic: true, settings: { cms: { collection_id: activeCollectionId } } } : null,
+      fieldsByCollectionId: fields,
+      collections,
+      globals,
+    });
+  }, [isDynamicPage, collectionId, currentPage?.settings?.cms?.collection_id, fields, collections, globals]);
 
   // Check if there's a URL conflict warning: dynamic page + non-index pages in same folder
   const urlConflictWarning = useMemo(() => {
@@ -1615,31 +1611,13 @@ const PageSettingsPanel = React.forwardRef<PageSettingsPanelHandle, PageSettings
                       <FieldDescription>
                         Appears in search results and browser tabs. Page name is used when empty.
                       </FieldDescription>
-                      {isDynamicPage ? (
-                        <RichTextEditor
-                          value={seoTitle}
-                          onChange={setSeoTitle}
-                          placeholder={name || 'Page title'}
-                          allowedFieldTypes={RICH_TEXT_FIELD_TYPES}
-                          fieldGroups={(() => {
-                            const activeCollectionId = collectionId || currentPage?.settings?.cms?.collection_id || '';
-                            const pageFields = fields[activeCollectionId] || [];
-                            const collection = collections.find(c => c.id === activeCollectionId);
-                            return pageFields.length > 0 ? [{
-                              fields: pageFields,
-                              label: collection?.name || 'Page collection fields',
-                              source: 'page' as const,
-                            }] : undefined;
-                          })()}
-                        />
-                      ) : (
-                        <Input
-                          type="text"
-                          value={seoTitle}
-                          onChange={(e) => setSeoTitle(e.target.value)}
-                          placeholder={name || 'Page title'}
-                        />
-                      )}
+                      <RichTextEditor
+                        value={seoTitle}
+                        onChange={setSeoTitle}
+                        placeholder={name || 'Page title'}
+                        allowedFieldTypes={RICH_TEXT_FIELD_TYPES}
+                        fieldGroups={variableFieldGroups}
+                      />
                     </Field>
 
                     <Field>
@@ -1647,39 +1625,18 @@ const PageSettingsPanel = React.forwardRef<PageSettingsPanelHandle, PageSettings
                       <FieldDescription>
                         Brief description for search engines (generally 150 to 160 characters).
                       </FieldDescription>
-                      {isDynamicPage ? (
-                        <RichTextEditor
-                          value={seoDescription}
-                          onChange={setSeoDescription}
-                          className="min-h-18"
-                          placeholder={
-                            isErrorPage
-                              ? 'Describe in more detail what error occurred on this page and why.'
-                              : 'Describe your business and/or the content of this page.'
-                          }
-                          allowedFieldTypes={RICH_TEXT_FIELD_TYPES}
-                          fieldGroups={(() => {
-                            const activeCollectionId = collectionId || currentPage?.settings?.cms?.collection_id || '';
-                            const pageFields = fields[activeCollectionId] || [];
-                            const collection = collections.find(c => c.id === activeCollectionId);
-                            return pageFields.length > 0 ? [{
-                              fields: pageFields,
-                              label: collection?.name || 'Page collection fields',
-                              source: 'page' as const,
-                            }] : undefined;
-                          })()}
-                        />
-                      ) : (
-                        <Textarea
-                          value={seoDescription}
-                          onChange={(e) => setSeoDescription(e.target.value)}
-                          placeholder={
-                            isErrorPage
-                              ? 'Describe in more detail what error occurred on this page and why.'
-                              : 'Describe your business and/or the content of this page.'
-                          }
-                        />
-                      )}
+                      <RichTextEditor
+                        value={seoDescription}
+                        onChange={setSeoDescription}
+                        className="min-h-18"
+                        placeholder={
+                          isErrorPage
+                            ? 'Describe in more detail what error occurred on this page and why.'
+                            : 'Describe your business and/or the content of this page.'
+                        }
+                        allowedFieldTypes={RICH_TEXT_FIELD_TYPES}
+                        fieldGroups={variableFieldGroups}
+                      />
                     </Field>
 
                     {!isErrorPage && (
@@ -1784,19 +1741,23 @@ const PageSettingsPanel = React.forwardRef<PageSettingsPanelHandle, PageSettings
               <FieldGroup>
                 <FieldSet>
                   <FieldGroup>
-                    {isDynamicPage && (
-                      <Field>
-                        <FieldLabel>Dynamic variables</FieldLabel>
+                    <Field>
+                      <FieldLabel>Dynamic variables</FieldLabel>
 
-                        <FieldDescription className="flex flex-col gap-2.5">
+                      <FieldDescription className="flex flex-col gap-2.5">
+                        {isDynamicPage && (
                           <span>
                             The page CMS item values can be added to your custom codes (for example to improve SEO with JSON-LD) by adding
                             field names like <span className="text-foreground">{'{{Name}}'}</span>, which will be replaced with the value
                             of the <span className="text-foreground">Name</span> field on each generated page. Image and file fields resolve to their URL.
                           </span>
-                        </FieldDescription>
-                      </Field>
-                    )}
+                        )}
+                        <span>
+                          Global variables can be added with <span className="text-foreground">{'{{Globals.Name}}'}</span>, replaced with the
+                          value of the <span className="text-foreground">Name</span> global variable.
+                        </span>
+                      </FieldDescription>
+                    </Field>
 
                     <Field>
                       <FieldLabel>Header</FieldLabel>
@@ -1812,7 +1773,7 @@ const PageSettingsPanel = React.forwardRef<PageSettingsPanelHandle, PageSettings
                           className="min-h-48 w-full"
                         />
                         <CodeEditorFieldVariables
-                          fieldGroups={customCodeFieldGroups}
+                          fieldGroups={variableFieldGroups}
                           allFields={fields}
                           collections={collections}
                           textareaRef={customCodeHeadRef}
@@ -1837,7 +1798,7 @@ const PageSettingsPanel = React.forwardRef<PageSettingsPanelHandle, PageSettings
                         />
 
                         <CodeEditorFieldVariables
-                          fieldGroups={customCodeFieldGroups}
+                          fieldGroups={variableFieldGroups}
                           allFields={fields}
                           collections={collections}
                           textareaRef={customCodeBodyRef}

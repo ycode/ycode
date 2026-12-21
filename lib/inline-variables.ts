@@ -7,6 +7,7 @@
 
 import type { CollectionItemWithValues } from '@/types';
 import { formatFieldValue, normalizeInlineVariableFormats, resolveFieldFromSources } from '@/lib/cms-variables-utils';
+import { tiptapDocToCanonicalString } from '@/lib/tiptap-utils';
 
 /** Regex for matching inline variable tags (use with 'g' flag) */
 export const INLINE_VARIABLE_REGEX = /<ycode-inline-variable>([\s\S]*?)<\/ycode-inline-variable>/g;
@@ -52,6 +53,68 @@ export function resolveInlineVariables(
 
     return match;
   });
+}
+
+/** Global variable values (keyed by id) and their current types, for resolving global tags. */
+export interface InlineGlobals {
+  data: Record<string, string>;
+  meta?: Record<string, { type: string }>;
+  timezone?: string;
+}
+
+const GLOBAL_SOURCE_REGEX = /"source"\s*:\s*"global"/;
+
+/**
+ * Plain-text metadata as an inline-variable string. SEO translations edited as
+ * rich text were stored as Tiptap JSON docs; those are flattened.
+ */
+export function toMetaText(text: string | undefined): string | undefined {
+  const trimmed = text?.trim();
+  if (!trimmed?.startsWith('{"type":"doc"')) return text;
+  try {
+    return tiptapDocToCanonicalString(JSON.parse(trimmed));
+  } catch {
+    return text;
+  }
+}
+
+/** True when the text contains an inline variable tag bound to a global variable. */
+export function hasGlobalInlineVariable(text: string | null | undefined): boolean {
+  return !!text && text.includes('<ycode-inline-variable>') && GLOBAL_SOURCE_REGEX.test(text);
+}
+
+/**
+ * Resolve inline variable tags bound to global variables, formatted with the
+ * global's current type. Tags of other sources are left untouched.
+ */
+export function resolveGlobalInlineVariables(text: string, globals: InlineGlobals): string {
+  return text.replace(INLINE_VARIABLE_REGEX, (match, variableContent) => {
+    try {
+      const parsed = JSON.parse(variableContent.trim());
+      const data = parsed?.type === 'field' ? parsed.data : null;
+      if (data?.source !== 'global' || !data.field_id) return match;
+
+      const globalId = data.global_id || data.field_id;
+      const fieldType = globals.meta?.[globalId]?.type ?? data.field_type;
+      return formatFieldValue(globals.data[globalId], fieldType, globals.timezone ?? 'UTC', data.format);
+    } catch {
+      return match;
+    }
+  });
+}
+
+/**
+ * Resolve global variable and CMS field tags in plain-text metadata such as
+ * the SEO title or description. Tags that cannot be resolved are removed.
+ */
+export function resolveMetaText(
+  text: string,
+  collectionItem?: CollectionItemWithValues | null,
+  globals?: InlineGlobals | null
+): string {
+  let resolved = globals ? resolveGlobalInlineVariables(text, globals) : text;
+  if (collectionItem) resolved = resolveInlineVariables(resolved, collectionItem);
+  return resolved.replace(INLINE_VARIABLE_REGEX, '');
 }
 
 /**

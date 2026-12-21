@@ -15,7 +15,8 @@ import {
 } from '@/lib/page-fetcher'
 import type { HtmlGlobals, PageData } from '@/lib/page-fetcher'
 import { buildSlugPath, buildLocalizedSlugPath } from '@/lib/page-utils'
-import { getTranslatableKey } from '@/lib/locale-runtime'
+import { getTranslatableKey, getTranslatedText } from '@/lib/locale-runtime'
+import { resolveMetaText, toMetaText } from '@/lib/inline-variables'
 import { findLcpTextFont, type LcpTextFont } from '@/lib/font-preload'
 import type { DynamicSlugContext } from '@/lib/hreflang-utils'
 import { getValuesByFieldId } from '@/lib/repositories/collectionItemValueRepository'
@@ -49,6 +50,9 @@ export interface ResolvedPage {
    */
   pageCustomCodeHead: string | null
   pageCustomCodeBody: string | null
+  /** SEO title / description, translated and variable-resolved ('' when unset). */
+  seoTitle: string
+  seoDescription: string
   /** Default-locale CMS slug, used to build hreflang for dynamic pages. */
   dynamicSlug: DynamicSlugContext | null
   /** Family + weight of the likely LCP text (first heading), for font preloading. */
@@ -188,20 +192,23 @@ async function renderResolved(
   })
 
   // Page-level custom code lives at `page.settings.custom_code.{head,body}`.
-  // For dynamic pages, the stored template may contain `{{FieldName}}`
-  // placeholders that need resolution against the current item — mirrors
-  // what PageRenderer.tsx does for the live site.
+  // Resolve `{{FieldName}}` (dynamic pages) and `{{Globals.Name}}`
+  // placeholders — mirrors what PageRenderer.tsx does for the live site.
   const customCode = page.settings?.custom_code
-  const rawHead = customCode?.head || ''
-  const rawBody = customCode?.body || ''
-  const shouldResolvePlaceholders =
-    page.is_dynamic && data.collectionItem && (data.collectionFields?.length ?? 0) > 0
-  const pageCustomCodeHead = shouldResolvePlaceholders
-    ? await resolveCustomCodePlaceholders(rawHead, data.collectionItem!, data.collectionFields!, true)
-    : rawHead
-  const pageCustomCodeBody = shouldResolvePlaceholders
-    ? await resolveCustomCodePlaceholders(rawBody, data.collectionItem!, data.collectionFields!, true)
-    : rawBody
+  const collectionItem = page.is_dynamic ? data.collectionItem : null
+  const codeOptions = { globals: ctx.globals?.variables }
+  const [pageCustomCodeHead, pageCustomCodeBody] = await Promise.all([
+    resolveCustomCodePlaceholders(customCode?.head || '', collectionItem, data.collectionFields ?? [], true, codeOptions),
+    resolveCustomCodePlaceholders(customCode?.body || '', collectionItem, data.collectionFields ?? [], true, codeOptions),
+  ])
+
+  // SEO title / description: locale translation, then CMS field and global tags
+  const translations = data.translations ?? ctx.translations
+  const seo = page.settings?.seo
+  const resolveSeo = (text: string | undefined, key: 'seo:title' | 'seo:description') => {
+    const translated = toMetaText(getTranslatedText(text, key, translations, page.id))
+    return translated ? resolveMetaText(translated, collectionItem, ctx.globals) : ''
+  }
 
   const slugFieldId = page.settings?.cms?.slug_field_id
   const dynamicSlug: DynamicSlugContext | null =
@@ -222,6 +229,8 @@ async function renderResolved(
     interactions: collectInteractions(layers),
     pageCustomCodeHead: pageCustomCodeHead || null,
     pageCustomCodeBody: pageCustomCodeBody || null,
+    seoTitle: resolveSeo(seo?.title, 'seo:title'),
+    seoDescription: resolveSeo(seo?.description, 'seo:description'),
     dynamicSlug,
     lcpTextFont: findLcpTextFont(layers),
   }

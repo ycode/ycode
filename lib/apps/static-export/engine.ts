@@ -25,6 +25,7 @@ import { getAssetById } from '@/lib/repositories/assetRepository'
 import { getPublishedFonts } from '@/lib/repositories/fontRepository'
 import { getSettingByKey } from '@/lib/repositories/settingsRepository'
 import { getTranslationsByLocale } from '@/lib/repositories/translationRepository'
+import { resolveCustomCodePlaceholders } from '@/lib/resolve-cms-variables'
 import { getSupabaseAdmin } from '@/lib/supabase-server'
 import { getSiteBaseUrl } from '@/lib/url-utils'
 
@@ -184,6 +185,11 @@ export async function exportSite(presetJobId?: string): Promise<ExportJob> {
     }
     const folders = (folderResult.data ?? []) as PageFolder[]
     const locales = (localeResult.data ?? []) as Locale[]
+    const codeOptions = { globals: globals.variables }
+    const [siteCustomCodeHead, siteCustomCodeBody] = await Promise.all([
+      resolveCustomCodePlaceholders(globalCustomCodeHead || '', null, [], true, codeOptions),
+      resolveCustomCodePlaceholders(globalCustomCodeBody || '', null, [], true, codeOptions),
+    ])
 
     // The export always covers the default locale, plus one pass per
     // non-default published locale (writing to `<code>/...`).
@@ -241,6 +247,8 @@ export async function exportSite(presetJobId?: string): Promise<ExportJob> {
           })
           const html = buildDocument({
             page: resolved.page,
+            seoTitle: resolved.seoTitle,
+            seoDescription: resolved.seoDescription,
             bodyHtml: resolved.bodyHtml,
             bodyClasses: resolved.bodyClasses,
             lang: resolved.lang,
@@ -253,8 +261,8 @@ export async function exportSite(presetJobId?: string): Promise<ExportJob> {
             fontPreloads: fontPreloads.concat(getLcpFontPreloads(googleCss, resolved.lcpTextFont)),
             includeSwiper: resolved.hasSlider,
             interactions: resolved.interactions,
-            globalCustomCodeHead: globalCustomCodeHead ?? null,
-            globalCustomCodeBody: globalCustomCodeBody ?? null,
+            globalCustomCodeHead: siteCustomCodeHead || null,
+            globalCustomCodeBody: siteCustomCodeBody || null,
             pageCustomCodeHead: resolved.pageCustomCodeHead,
             pageCustomCodeBody: resolved.pageCustomCodeBody,
             publishedAt: typeof publishedAt === 'string' ? publishedAt : null,

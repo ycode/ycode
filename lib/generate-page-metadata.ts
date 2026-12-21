@@ -10,7 +10,9 @@ import { cache } from 'react';
 import type { Metadata } from 'next';
 import type { Asset, Locale, Page, PageFolder, Translation } from '@/types';
 import type { CollectionItemWithValues } from '@/types';
-import { resolveInlineVariables, resolveImageUrl } from '@/lib/resolve-cms-variables';
+import { hasGlobalInlineVariable, resolveMetaText, toMetaText } from '@/lib/inline-variables';
+import { loadHtmlGlobals } from '@/lib/page-fetcher';
+import { resolveCustomCodePlaceholders, resolveImageUrl } from '@/lib/resolve-cms-variables';
 import { getSettingsByKeys } from '@/lib/repositories/settingsRepository';
 import { getAssetById } from '@/lib/repositories/assetRepository';
 import { getAllLocales } from '@/lib/repositories/localeRepository';
@@ -136,7 +138,11 @@ async function fetchGlobalPageSettingsImpl(isPreview = false): Promise<GlobalPag
     }
   }
 
-  const colorVariablesCss = await generateColorVariablesCss();
+  const [colorVariablesCss, globalCustomCodeHead, globalCustomCodeBody] = await Promise.all([
+    generateColorVariablesCss(),
+    resolveCustomCodePlaceholders(settings.custom_code_head || '', null, [], !isPreview),
+    resolveCustomCodePlaceholders(settings.custom_code_body || '', null, [], !isPreview),
+  ]);
 
   return {
     googleSiteVerification: settings.google_site_verification || null,
@@ -144,8 +150,8 @@ async function fetchGlobalPageSettingsImpl(isPreview = false): Promise<GlobalPag
     gaMeasurementId: settings.ga_measurement_id || null,
     publishedCss: settings.published_css || null,
     colorVariablesCss,
-    globalCustomCodeHead: settings.custom_code_head || null,
-    globalCustomCodeBody: settings.custom_code_body || null,
+    globalCustomCodeHead: globalCustomCodeHead || null,
+    globalCustomCodeBody: globalCustomCodeBody || null,
     ycodeBadge: settings.ycode_badge ?? true,
     publishedAt: typeof settings.published_at === 'string' ? settings.published_at : null,
     faviconUrl,
@@ -278,23 +284,21 @@ export async function generatePageMetadata(
 
   // Resolve locale-translated SEO values (falls back to originals when no
   // completed translation exists for the current locale).
-  const seoTitle = getTranslatedText(seo?.title, 'seo:title', translations, page.id);
-  const seoDescription = getTranslatedText(seo?.description, 'seo:description', translations, page.id);
+  const seoTitle = toMetaText(getTranslatedText(seo?.title, 'seo:title', translations, page.id));
+  const seoDescription = toMetaText(getTranslatedText(seo?.description, 'seo:description', translations, page.id));
 
-  // Build title - resolve field variables if collection item is available
-  let title = seoTitle || page.name || fallbackTitle || 'Page';
-  if (collectionItem && seoTitle) {
-    title = resolveInlineVariables(seoTitle, collectionItem) || page.name || fallbackTitle || 'Page';
-  }
+  // Resolve CMS field (dynamic pages) and global variable tags
+  const globals = hasGlobalInlineVariable(seoTitle) || hasGlobalInlineVariable(seoDescription)
+    ? await loadHtmlGlobals(!isPreview, options.tenantId)
+    : null;
+
+  let title = (seoTitle && resolveMetaText(seoTitle, collectionItem, globals)) || page.name || fallbackTitle || 'Page';
   if (isPreview) {
     title = `[Preview] ${title}`;
   }
 
-  // Build description - resolve field variables if collection item is available
-  let description = seoDescription || fallbackDescription || page.name;
-  if (collectionItem && seoDescription) {
-    description = resolveInlineVariables(seoDescription, collectionItem) || fallbackDescription || page.name;
-  }
+  const description = (seoDescription && resolveMetaText(seoDescription, collectionItem, globals))
+    || fallbackDescription || page.name;
 
   // Base metadata
   const metadata: Metadata = {
