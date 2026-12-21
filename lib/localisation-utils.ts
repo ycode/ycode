@@ -708,15 +708,9 @@ function extractLayerTranslatableItems(
 }
 
 /**
- * Extract SEO translatable items from page settings
+ * Extract SEO translatable items from page settings. SEO meta is plain text
+ * (variables only, no formatting), so it is always edited inline as text.
  */
-function classifySeoValue(value: string): { contentType: 'text' | 'richtext'; openInSheet: boolean } {
-  if (looksLikeFormattedHtml(value) || value.includes('<ycode-inline-variable>')) {
-    return { contentType: 'richtext', openInSheet: true };
-  }
-  return { contentType: 'text', openInSheet: false };
-}
-
 function extractSeoItems(
   pageId: string,
   seo: { title?: string; description?: string; image?: StringAssetId | FieldVariable | null } | undefined,
@@ -725,15 +719,13 @@ function extractSeoItems(
   if (!seo) return;
 
   if (seo.title && typeof seo.title === 'string' && seo.title.trim()) {
-    const classification = classifySeoValue(seo.title);
     items.push({
       key: `page:${pageId}:seo:title`,
       source_type: 'page',
       source_id: pageId,
       content_key: 'seo:title',
-      content_type: classification.contentType,
+      content_type: 'text',
       content_value: seo.title.trim(),
-      open_in_sheet: classification.openInSheet,
       info: {
         icon: 'search',
         label: 'SEO Title',
@@ -742,15 +734,13 @@ function extractSeoItems(
   }
 
   if (seo.description && typeof seo.description === 'string' && seo.description.trim()) {
-    const classification = classifySeoValue(seo.description);
     items.push({
       key: `page:${pageId}:seo:description`,
       source_type: 'page',
       source_id: pageId,
       content_key: 'seo:description',
-      content_type: classification.contentType,
+      content_type: 'text',
       content_value: seo.description.trim(),
-      open_in_sheet: classification.openInSheet,
       info: {
         icon: 'search',
         label: 'SEO Description',

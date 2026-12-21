@@ -7,6 +7,7 @@
 
 import type { CollectionItemWithValues } from '@/types';
 import { formatFieldValue, normalizeInlineVariableFormats, resolveFieldFromSources } from '@/lib/cms-variables-utils';
+import { tiptapDocToCanonicalString } from '@/lib/tiptap-utils';
 
 /** Regex for matching inline variable tags (use with 'g' flag) */
 export const INLINE_VARIABLE_REGEX = /<ycode-inline-variable>([\s\S]*?)<\/ycode-inline-variable>/g;
@@ -62,6 +63,20 @@ export interface InlineGlobals {
 }
 
 const GLOBAL_SOURCE_REGEX = /"source"\s*:\s*"global"/;
+
+/**
+ * Plain-text metadata as an inline-variable string. SEO translations edited as
+ * rich text were stored as Tiptap JSON docs; those are flattened.
+ */
+export function toMetaText(text: string | undefined): string | undefined {
+  const trimmed = text?.trim();
+  if (!trimmed?.startsWith('{"type":"doc"')) return text;
+  try {
+    return tiptapDocToCanonicalString(JSON.parse(trimmed));
+  } catch {
+    return text;
+  }
+}
 
 /** True when the text contains an inline variable tag bound to a global variable. */
 export function hasGlobalInlineVariable(text: string | null | undefined): boolean {

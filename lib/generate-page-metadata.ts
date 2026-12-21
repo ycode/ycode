@@ -10,7 +10,7 @@ import { cache } from 'react';
 import type { Metadata } from 'next';
 import type { Asset, Locale, Page, PageFolder, Translation } from '@/types';
 import type { CollectionItemWithValues } from '@/types';
-import { hasGlobalInlineVariable, resolveMetaText } from '@/lib/inline-variables';
+import { hasGlobalInlineVariable, resolveMetaText, toMetaText } from '@/lib/inline-variables';
 import { loadHtmlGlobals } from '@/lib/page-fetcher';
 import { resolveCustomCodePlaceholders, resolveImageUrl } from '@/lib/resolve-cms-variables';
 import { getSettingsByKeys } from '@/lib/repositories/settingsRepository';
@@ -284,8 +284,8 @@ export async function generatePageMetadata(
 
   // Resolve locale-translated SEO values (falls back to originals when no
   // completed translation exists for the current locale).
-  const seoTitle = getTranslatedText(seo?.title, 'seo:title', translations, page.id);
-  const seoDescription = getTranslatedText(seo?.description, 'seo:description', translations, page.id);
+  const seoTitle = toMetaText(getTranslatedText(seo?.title, 'seo:title', translations, page.id));
+  const seoDescription = toMetaText(getTranslatedText(seo?.description, 'seo:description', translations, page.id));
 
   // Resolve CMS field (dynamic pages) and global variable tags
   const globals = hasGlobalInlineVariable(seoTitle) || hasGlobalInlineVariable(seoDescription)

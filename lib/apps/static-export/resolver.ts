@@ -16,7 +16,7 @@ import {
 import type { HtmlGlobals, PageData } from '@/lib/page-fetcher'
 import { buildSlugPath, buildLocalizedSlugPath } from '@/lib/page-utils'
 import { getTranslatableKey, getTranslatedText } from '@/lib/locale-runtime'
-import { resolveMetaText } from '@/lib/inline-variables'
+import { resolveMetaText, toMetaText } from '@/lib/inline-variables'
 import { findLcpTextFont, type LcpTextFont } from '@/lib/font-preload'
 import type { DynamicSlugContext } from '@/lib/hreflang-utils'
 import { getValuesByFieldId } from '@/lib/repositories/collectionItemValueRepository'
@@ -206,7 +206,7 @@ async function renderResolved(
   const translations = data.translations ?? ctx.translations
   const seo = page.settings?.seo
   const resolveSeo = (text: string | undefined, key: 'seo:title' | 'seo:description') => {
-    const translated = getTranslatedText(text, key, translations, page.id)
+    const translated = toMetaText(getTranslatedText(text, key, translations, page.id))
     return translated ? resolveMetaText(translated, collectionItem, ctx.globals) : ''
   }
 

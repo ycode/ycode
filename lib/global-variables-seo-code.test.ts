@@ -9,7 +9,7 @@ const origLoad = (Module as unknown as { _load: (...args: unknown[]) => unknown 
   return origLoad.call(this, request, ...rest);
 };
 
-import { hasGlobalInlineVariable, resolveMetaText, type InlineGlobals } from '@/lib/inline-variables';
+import { hasGlobalInlineVariable, resolveMetaText, toMetaText, type InlineGlobals } from '@/lib/inline-variables';
 import { globalVariableCodeValue, hasGlobalPlaceholder, resolveCustomCodePlaceholders } from '@/lib/resolve-cms-variables';
 import { buildFieldTokenPath, globalToPseudoField } from '@/lib/collection-field-utils';
 
@@ -57,6 +57,21 @@ test('drops tags that cannot be resolved', () => {
   assert.equal(resolveMetaText(`Price ${globalTag('deleted')}`, null, globals), 'Price ');
   assert.equal(resolveMetaText(`About ${pageTag('f1')}`, null, null), 'About ');
   assert.equal(resolveMetaText('Plain title', null, null), 'Plain title');
+});
+
+test('flattens SEO translations stored as Tiptap JSON', () => {
+  const variable = { type: 'field', data: { field_id: 'g1', field_type: 'number', relationships: [], source: 'global', global_id: 'g1' } };
+  const doc = JSON.stringify({
+    type: 'doc',
+    content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Dès ' }, { type: 'dynamicVariable', attrs: { variable } }, { type: 'text', text: ' €' }] }],
+  });
+
+  const text = toMetaText(doc);
+  assert.equal(text, `Dès ${globalTag('g1')} €`);
+  assert.equal(hasGlobalInlineVariable(text), true);
+  assert.equal(resolveMetaText(text!, null, globals), 'Dès 29 €');
+  assert.equal(toMetaText('Plain title'), 'Plain title');
+  assert.equal(toMetaText(undefined), undefined);
 });
 
 test('formats global values for custom code', () => {
