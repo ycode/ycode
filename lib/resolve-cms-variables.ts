@@ -8,17 +8,39 @@
  * - Server-only: Asset resolution functions (require database access)
  */
 
-import type { FieldVariable, CollectionItemWithValues, CollectionField } from '@/types';
+import type { FieldVariable, CollectionItemWithValues, CollectionField, GlobalVariable } from '@/types';
 import { isValidUUID } from '@/lib/utils';
 import { getAssetProxyUrl } from '@/lib/asset-utils';
 import { formatFieldValue } from '@/lib/cms-variables-utils';
-import { isAssetFieldType, isDateFieldType, isMultipleAssetField } from '@/lib/collection-field-utils';
+import { GLOBALS_TOKEN_PREFIX, isAssetFieldType, isDateFieldType, isMultipleAssetField } from '@/lib/collection-field-utils';
+import { parseCollectionLinkValue } from '@/lib/link-utils';
 import { buildAbsoluteAssetUrl, getSiteBaseUrl } from '@/lib/url-utils';
 
 // Re-export client-safe inline variable resolver
 export { resolveInlineVariables } from '@/lib/inline-variables';
 
 const PLACEHOLDER_REGEX = /\{\{([^}]+)\}\}/g;
+const GLOBAL_PLACEHOLDER_REGEX = new RegExp(`\\{\\{\\s*${GLOBALS_TOKEN_PREFIX}\\.`);
+
+/** True when custom code contains a `{{Globals.Name}}` placeholder. */
+export function hasGlobalPlaceholder(code: string | null | undefined): boolean {
+  return !!code && GLOBAL_PLACEHOLDER_REGEX.test(code);
+}
+
+/**
+ * Value of a non-image global variable in custom code: links resolve to their
+ * URL, rich text to plain text, everything else (dates included) stays raw.
+ */
+export function globalVariableCodeValue(global: Pick<GlobalVariable, 'type' | 'value'>): string {
+  const value = global.value ?? '';
+  if (global.type === 'rich_text') return formatFieldValue(value, 'rich_text');
+  if (global.type === 'link') {
+    const link = parseCollectionLinkValue(value);
+    if (!link) return value.startsWith('{') ? '' : value;
+    return link.type === 'url' ? link.url ?? '' : '';
+  }
+  return value;
+}
 
 /** Lazily resolves the site base URL once, memoized per resolution pass. */
 type SiteBaseUrlResolver = () => Promise<string | null>;
@@ -31,6 +53,8 @@ type SiteBaseUrlResolver = () => Promise<string | null>;
 export interface ResolveCustomCodeOptions {
   tenantId?: string;
   primaryDomainUrl?: string | null;
+  /** Global variables for `{{Globals.Name}}`; loaded on demand when omitted. */
+  globals?: GlobalVariable[];
 }
 
 /**
@@ -159,9 +183,36 @@ async function withRawDateFieldValues(
 }
 
 /**
- * Resolve {{FieldName}} placeholders in custom code with actual field values.
+ * Resolve a `Globals.Name` token to the global's value, or null when no global
+ * has that name. Image globals resolve to their absolute asset URL.
+ */
+async function resolveGlobalToken(
+  token: string,
+  globalsByName: Map<string, GlobalVariable>,
+  isPublished: boolean,
+  getBaseUrl: SiteBaseUrlResolver,
+  tenantId?: string
+): Promise<string | null> {
+  const prefix = `${GLOBALS_TOKEN_PREFIX}.`;
+  if (!token.startsWith(prefix)) return null;
+
+  const global = globalsByName.get(token.slice(prefix.length).trim());
+  if (!global) return null;
+
+  if (global.type === 'image') {
+    const url = global.value ? await resolveImageUrl(global.value, null, isPublished, tenantId) : null;
+    if (!url) return '';
+    return buildAbsoluteAssetUrl(await getBaseUrl(), url) ?? url;
+  }
+
+  return globalVariableCodeValue(global);
+}
+
+/**
+ * Resolve {{FieldName}} and {{Globals.Name}} placeholders in custom code.
  * Asset fields resolve to their public URL and references support the
- * {{ReferenceField.NestedField}} syntax. Unknown fields are left untouched.
+ * {{ReferenceField.NestedField}} syntax. Unknown names are left untouched.
+ * Collection fields only apply when an item is given (dynamic pages).
  *
  * SERVER-ONLY: Requires collection fields and database access.
  */
@@ -172,15 +223,24 @@ export async function resolveCustomCodePlaceholders(
   isPublished: boolean = false,
   options: ResolveCustomCodeOptions = {}
 ): Promise<string> {
-  if (!collectionItem || !collectionItem.values || !fields.length || !code.includes('{{')) {
-    return code;
+  if (!code || !code.includes('{{')) return code;
+
+  const hasItem = !!collectionItem?.values && fields.length > 0;
+  let globals = options.globals ?? [];
+  if (!options.globals && hasGlobalPlaceholder(code)) {
+    const { getAllGlobalVariables } = await import('@/lib/repositories/globalVariableRepository');
+    globals = await getAllGlobalVariables(isPublished, options.tenantId).catch(() => []);
   }
+  if (!hasItem && globals.length === 0) return code;
 
   // Custom code emits machine-readable output, so resolve against raw ISO dates
   // rather than the display-formatted values used for on-page rendering.
-  const effectiveItem = await withRawDateFieldValues(collectionItem, fields, isPublished, options.tenantId);
+  const effectiveItem = hasItem && collectionItem
+    ? await withRawDateFieldValues(collectionItem, fields, isPublished, options.tenantId)
+    : null;
 
   const fieldsByName = new Map(fields.map(field => [field.name, field]));
+  const globalsByName = new Map(globals.map(global => [global.name.trim(), global]));
 
   // Resolve the site base URL at most once, and only when an asset placeholder
   // actually needs to be absolutized.
@@ -195,7 +255,11 @@ export async function resolveCustomCodePlaceholders(
   for (const [, rawToken] of code.matchAll(PLACEHOLDER_REGEX)) {
     const token = rawToken.trim();
     if (resolvedTokens.has(token)) continue;
-    resolvedTokens.set(token, await resolvePlaceholderToken(token, effectiveItem, fieldsByName, isPublished, getBaseUrl, options.tenantId));
+    let value = await resolveGlobalToken(token, globalsByName, isPublished, getBaseUrl, options.tenantId);
+    if (value == null && effectiveItem) {
+      value = await resolvePlaceholderToken(token, effectiveItem, fieldsByName, isPublished, getBaseUrl, options.tenantId);
+    }
+    resolvedTokens.set(token, value);
   }
 
   return code.replace(PLACEHOLDER_REGEX, (match, rawToken) => {

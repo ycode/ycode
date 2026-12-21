@@ -12,7 +12,7 @@ const SETTING_KEYS_DOC = `Supported keys (the same ones Settings > General write
 - favicon_asset_id: asset ID (from upload_asset) used as the favicon
 - web_clip_asset_id: asset ID used as the Apple touch / web clip icon
 - global_canonical_url: string, e.g. "https://example.com"
-- custom_code_head / custom_code_body: HTML injected on every page
+- custom_code_head / custom_code_body: HTML injected on every page ({{Globals.Name}} inserts a global variable)
 - ga_measurement_id: Google Analytics ID, e.g. "G-XXXXXXX"
 - google_site_verification: Search Console verification token
 - robots_txt, llms_txt, security_txt: file contents

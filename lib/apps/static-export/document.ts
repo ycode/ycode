@@ -661,10 +661,15 @@ export interface BuildHtmlInput {
   ogUrl?: string | null
   /** Locale alternate cluster. Empty for single-locale / noindex / error pages. */
   hreflang?: HreflangAlternate[]
+  /** Resolved SEO title / description; falls back to the stored values. */
+  seoTitle?: string | null
+  seoDescription?: string | null
 }
 
 export function buildDocument({
   page,
+  seoTitle,
+  seoDescription,
   bodyHtml,
   bodyClasses,
   lang = 'en',
@@ -685,8 +690,8 @@ export function buildDocument({
   hreflang = [],
 }: BuildHtmlInput): string {
   const seo = extractSeo(page)
-  const title = seo.title || page.name
-  const description = seo.description ?? ''
+  const title = (seoTitle ?? seo.title) || page.name
+  const description = (seoDescription ?? seo.description) || ''
   const ogImage = ogImageUrl ?? resolveSeoImage(seo.image)
   const noindex = seo.noindex || page.error_page !== null
 
