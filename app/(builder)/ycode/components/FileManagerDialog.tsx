@@ -1780,6 +1780,9 @@ export default function FileManagerDialog({
           }
         } catch (error) {
           console.error(`Failed to upload ${tempAsset.filename}:`, error);
+          toast.error(`Unable to upload ${tempAsset.filename}`, {
+            description: error instanceof Error ? error.message : 'Failed to upload file',
+          });
           // Remove the temp asset on error too
           setUploadingAssets((prev) => prev.filter((temp) => temp.id !== tempAsset.id));
         }
