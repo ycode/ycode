@@ -83,6 +83,13 @@ test('storage paths must come from generateStoragePath', () => {
   assert.equal(isGeneratedStoragePath(''), false);
 });
 
+test('storage paths in a custom folder only match that folder', () => {
+  const generated = generateStoragePath('photo.png', 'site-a');
+  assert.equal(isGeneratedStoragePath(generated, 'site-a'), true);
+  assert.equal(isGeneratedStoragePath(generated, 'site-b'), false);
+  assert.equal(isGeneratedStoragePath(generated), false);
+});
+
 test('media, fonts and PDF render inline with nosniff only', () => {
   for (const type of ['image/png', 'image/webp', 'image/gif', 'video/mp4', 'audio/mpeg', 'font/woff2', 'application/pdf']) {
     assert.equal(getAssetServeMode(type), 'inline', type);

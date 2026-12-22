@@ -892,6 +892,12 @@ export const cacheApi = {
 // encoding overhead on top of the raw file, so we keep headroom below the hard limit.
 const DIRECT_UPLOAD_THRESHOLD = 4 * 1024 * 1024; // 4MB
 
+/** Error message of a failed upload response; platform errors (e.g. 413) are not JSON. */
+async function readUploadError(response: Response, fallback: string): Promise<string> {
+  const body = await response.json().catch(() => null);
+  return typeof body?.error === 'string' && body.error ? body.error : fallback;
+}
+
 /**
  * Upload a file via presigned URL (direct browser-to-storage).
  * Used for large files that exceed serverless function body limits.
@@ -902,7 +908,7 @@ async function uploadViaPresignedUrl(
   category?: AssetCategory | null,
   customName?: string,
   assetFolderId?: string | null
-): Promise<Asset | null> {
+): Promise<Asset> {
   // 1. Get presigned upload URL from server
   const presignResponse = await fetch('/ycode/api/files/presign', {
     method: 'POST',
@@ -916,8 +922,7 @@ async function uploadViaPresignedUrl(
   });
 
   if (!presignResponse.ok) {
-    const errorData = await presignResponse.json();
-    throw new Error(errorData.error || 'Failed to get upload URL');
+    throw new Error(await readUploadError(presignResponse, 'Failed to get upload URL'));
   }
 
   const { data: presignData } = await presignResponse.json();
@@ -930,7 +935,7 @@ async function uploadViaPresignedUrl(
   });
 
   if (!uploadResponse.ok) {
-    throw new Error('Failed to upload file to storage');
+    throw new Error(await readUploadError(uploadResponse, 'Failed to upload file to storage'));
   }
 
   // 3. Register the asset record in the database
@@ -949,8 +954,7 @@ async function uploadViaPresignedUrl(
   });
 
   if (!registerResponse.ok) {
-    const errorData = await registerResponse.json();
-    throw new Error(errorData.error || 'Failed to register asset');
+    throw new Error(await readUploadError(registerResponse, 'Failed to register asset'));
   }
 
   const { data } = await registerResponse.json();
@@ -966,6 +970,7 @@ async function uploadViaPresignedUrl(
  * @param source - Source identifier (e.g., 'page-settings', 'components', 'library')
  * @param category - Optional file category for validation
  * @param customName - Optional custom name for the file
+ * @throws Error with the server's message when any step fails
  */
 export async function uploadFileApi(
   file: File,
@@ -973,42 +978,36 @@ export async function uploadFileApi(
   category?: AssetCategory | null,
   customName?: string,
   assetFolderId?: string | null
-): Promise<Asset | null> {
-  try {
-    // Large files bypass the serverless function entirely
-    if (file.size > DIRECT_UPLOAD_THRESHOLD) {
-      return await uploadViaPresignedUrl(file, source, category, customName, assetFolderId);
-    }
-
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('source', source);
-    if (category) {
-      formData.append('category', category);
-    }
-    if (customName) {
-      formData.append('name', customName);
-    }
-    if (assetFolderId) {
-      formData.append('asset_folder_id', assetFolderId);
-    }
-
-    const response = await fetch('/ycode/api/files/upload', {
-      method: 'POST',
-      body: formData,
-    });
-
-    if (!response.ok) {
-      const errorData = await response.json();
-      throw new Error(errorData.error || 'Failed to upload file');
-    }
-
-    const { data } = await response.json();
-    return data;
-  } catch (error) {
-    console.error('Error uploading file:', error);
-    return null;
+): Promise<Asset> {
+  // Large files bypass the serverless function entirely
+  if (file.size > DIRECT_UPLOAD_THRESHOLD) {
+    return uploadViaPresignedUrl(file, source, category, customName, assetFolderId);
   }
+
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('source', source);
+  if (category) {
+    formData.append('category', category);
+  }
+  if (customName) {
+    formData.append('name', customName);
+  }
+  if (assetFolderId) {
+    formData.append('asset_folder_id', assetFolderId);
+  }
+
+  const response = await fetch('/ycode/api/files/upload', {
+    method: 'POST',
+    body: formData,
+  });
+
+  if (!response.ok) {
+    throw new Error(await readUploadError(response, 'Failed to upload file'));
+  }
+
+  const { data } = await response.json();
+  return data;
 }
 
 // Color Variables API
