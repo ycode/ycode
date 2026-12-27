@@ -49,6 +49,8 @@ import { buildLayerTranslationKey, getTranslationByKey, hasValidTranslationValue
 import { formatDateFieldsInItemValues } from '@/lib/date-format-utils';
 import { getSettingByKey } from '@/lib/repositories/settingsRepository';
 import { getAllGlobalVariables } from '@/lib/repositories/globalVariableRepository';
+import { absolutizeYcodeAssetUrl } from '@/lib/url-utils';
+import { resolvePageMetadataTokens } from '@/lib/metadata-token-resolver';
 import { parseMultiAssetFieldValue, buildAssetVirtualValues } from '@/lib/multi-asset-utils';
 import { combineBgValues, mergeStaticBgVars } from '@/lib/tailwind-class-mapper';
 import { generateInitialAnimationCSS } from '@/lib/animation-utils';
@@ -928,7 +930,8 @@ export const fetchPageByPath = cache(async function fetchPageByPath(
   tenantId?: string,
 ): Promise<PageData | null> {
   const data = await fetchPageByPathInternal(slugPath, isPublished, paginationContext, tenantId, { resolveLayers: true });
-  return withSlimTranslations(data);
+  const tokenResolved = await resolvePageMetadataTokens(data, isPublished, tenantId);
+  return withSlimTranslations(tokenResolved);
 });
 
 export async function fetchPageByPathForMetadata(
@@ -938,7 +941,8 @@ export async function fetchPageByPathForMetadata(
   tenantId?: string,
 ): Promise<PageData | null> {
   const data = await fetchPageByPathInternal(slugPath, isPublished, paginationContext, tenantId, { resolveLayers: false });
-  return withSlimTranslations(data);
+  const tokenResolved = await resolvePageMetadataTokens(data, isPublished, tenantId);
+  return withSlimTranslations(tokenResolved);
 }
 
 /**
@@ -4231,6 +4235,7 @@ export async function renderCollectionItemsToHtml(
           if (proxyUrl) {
             asset.public_url = proxyUrl;
           }
+          asset.public_url = absolutizeYcodeAssetUrl(asset.public_url) || asset.public_url;
         }
         assetMap = { ...assetMap, ...additionalAssets };
       }
@@ -4487,6 +4492,7 @@ export async function resolveAllAssets(
     if (proxyUrl) {
       asset.public_url = proxyUrl;
     }
+    asset.public_url = absolutizeYcodeAssetUrl(asset.public_url) || asset.public_url;
   }
 
   // Step 3: Resolve layer URLs using the fetched asset map
