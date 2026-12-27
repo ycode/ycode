@@ -1,8 +1,4 @@
 import { cache } from 'react';
-import { getCollectionByName } from '@/lib/repositories/collectionRepository';
-import { getFieldsByCollectionId } from '@/lib/repositories/collectionFieldRepository';
-import { getAllItemsByCollectionId } from '@/lib/repositories/collectionItemRepository';
-import { getValuesByItemIds } from '@/lib/repositories/collectionItemValueRepository';
 
 /**
  * Load published/draft token records from the general-purpose Metadata
@@ -14,10 +10,17 @@ export const getMetadataTokenMap = cache(async (
   tenantId?: string,
 ): Promise<Record<string, string>> => {
   try {
-    const collection = await getCollectionByName('Metadata', isPublished);
+    // Keep database repositories out of the pure token-replacement test/runtime path.
+    const [collectionRepository, fieldRepository, itemRepository, valueRepository] = await Promise.all([
+      import('@/lib/repositories/collectionRepository'),
+      import('@/lib/repositories/collectionFieldRepository'),
+      import('@/lib/repositories/collectionItemRepository'),
+      import('@/lib/repositories/collectionItemValueRepository'),
+    ]);
+    const collection = await collectionRepository.getCollectionByName('Metadata', isPublished);
     if (!collection) return {};
 
-    const fields = await getFieldsByCollectionId(collection.id, isPublished, undefined, tenantId);
+    const fields = await fieldRepository.getFieldsByCollectionId(collection.id, isPublished, undefined, tenantId);
     const nameField = fields.find(field => field.name.trim().toLowerCase() === 'name' || field.key === 'name');
     const valueField = fields.find(field => field.name.trim().toLowerCase() === 'value' || field.key === 'value');
     if (!nameField || !valueField) {
@@ -25,10 +28,10 @@ export const getMetadataTokenMap = cache(async (
       return {};
     }
 
-    const items = await getAllItemsByCollectionId(collection.id, isPublished);
+    const items = await itemRepository.getAllItemsByCollectionId(collection.id, isPublished);
     if (items.length === 0) return {};
 
-    const valuesByItem = await getValuesByItemIds(
+    const valuesByItem = await valueRepository.getValuesByItemIds(
       items.map(item => item.id),
       isPublished,
       { [nameField.id]: nameField.type, [valueField.id]: valueField.type },
