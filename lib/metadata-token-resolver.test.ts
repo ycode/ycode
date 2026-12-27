@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { replaceMetadataTokensInValue, resolveMetadataTokensInObject } from './metadata-token-resolver';
 
