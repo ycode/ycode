@@ -10,33 +10,48 @@ import { getAuthUser } from '@/lib/supabase-auth';
 import { getSupabaseAdmin } from '@/lib/supabase-server';
 import { noCache } from '@/lib/api-response';
 import { resolvePublishedFlag } from '@/lib/published-data-access';
-import { hasMinRole, resolveRole, type UserRole } from '@/lib/roles';
+import { extractRoleFromUser, hasMinRole, type UserRole } from '@/lib/roles';
 
-export interface CallerInfo {
+export interface SignedInUser {
   userId: string;
+  /** Null when the user has an account but was never given access. */
+  role: UserRole | null;
+}
+
+export interface CallerInfo extends SignedInUser {
   role: UserRole;
 }
 
 /**
- * Authenticate the caller and resolve their role from app_metadata.
+ * Authenticate the user and resolve their role from app_metadata.
  * Returns null if not authenticated.
  */
-export async function getCallerInfo(): Promise<CallerInfo | null> {
+export async function getSignedInUser(): Promise<SignedInUser | null> {
   const auth = await getAuthUser();
   if (!auth) return null;
 
-  const role = resolveRole(auth.user.app_metadata?.role as string);
-  return { userId: auth.user.id, role };
+  return { userId: auth.user.id, role: extractRoleFromUser(auth.user) };
 }
 
 /**
- * Require an authenticated caller (any role).
- * Returns CallerInfo on success, or a 401 NextResponse on failure.
+ * Require a session, with or without a role. Only for first-run setup and
+ * migrations, which run before roles are assigned; use `requireCaller` elsewhere.
+ */
+export async function requireSignedInUser() {
+  const user = await getSignedInUser();
+  if (!user) return noCache({ error: 'Not authenticated' }, 401);
+  return user;
+}
+
+/**
+ * Require a project member (any role).
+ * Returns CallerInfo on success, or a 401/403 NextResponse on failure.
  */
 export async function requireCaller() {
-  const caller = await getCallerInfo();
-  if (!caller) return noCache({ error: 'Not authenticated' }, 401);
-  return caller;
+  const user = await requireSignedInUser();
+  if ('status' in user) return user;
+  if (!user.role) return noCache({ error: 'No access to this project' }, 403);
+  return { userId: user.userId, role: user.role } satisfies CallerInfo;
 }
 
 /**
@@ -44,8 +59,8 @@ export async function requireCaller() {
  * Returns CallerInfo on success, or a 401/403 NextResponse on failure.
  */
 export async function requireMinRole(minRole: UserRole) {
-  const caller = await getCallerInfo();
-  if (!caller) return noCache({ error: 'Not authenticated' }, 401);
+  const caller = await requireCaller();
+  if ('status' in caller) return caller;
   if (!hasMinRole(caller.role, minRole)) return noCache({ error: 'Insufficient permissions' }, 403);
   return caller;
 }
@@ -60,11 +75,12 @@ export async function requireManageMembers() {
 
 /**
  * Resolve the `published` flag sent to a public endpoint. Draft reads are
- * honored only for authenticated callers; everyone else gets published data.
+ * honored only for project members; everyone else gets published data.
  */
 export async function resolvePublishedForCaller(requested: unknown): Promise<boolean> {
   if (requested !== false) return true;
-  return resolvePublishedFlag(requested, (await getAuthUser()) !== null);
+  const user = await getSignedInUser();
+  return resolvePublishedFlag(requested, !!user?.role);
 }
 
 /**

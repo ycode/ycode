@@ -31,6 +31,7 @@ import SettingsContent from '../components/SettingsContent';
 import LocalizationContent from '../components/LocalizationContent';
 import ProfileContent from '../components/ProfileContent';
 import IntegrationsContent from '../components/IntegrationsContent';
+import AccessChecker from '@/components/access-checker';
 import MigrationChecker from '@/components/MigrationChecker';
 import BuilderLoading from '@/components/BuilderLoading';
 import { Toaster } from '@/components/ui/sonner';
@@ -113,7 +114,8 @@ export default function YCodeBuilder({ children }: YCodeBuilderProps = {} as YCo
   const { routeType, resourceId, sidebarTab, navigateToLayers, navigateToCollection, navigateToCollections, navigateToComponent, urlState, updateQueryParams } = useEditorUrl();
 
   // Role-based access
-  const { isEditor, canEditStructure } = useRole();
+  const { role, isEditor, canEditStructure } = useRole();
+  const hasAccess = role !== null;
 
   // Agent can be turned off in Settings → Agent; the builder then only shows
   // manual mode (RightPanel handles its own fallback, this gates the CMS panel).
@@ -761,7 +763,7 @@ export default function YCodeBuilder({ children }: YCodeBuilderProps = {} as YCo
   const initialLoadRef = useRef(false);
 
   useEffect(() => {
-    if (migrationsComplete && !builderDataPreloaded && !initialLoadRef.current) {
+    if (hasAccess && migrationsComplete && !builderDataPreloaded && !initialLoadRef.current) {
       initialLoadRef.current = true;
 
       // Load everything in parallel using Promise.all
@@ -847,7 +849,7 @@ export default function YCodeBuilder({ children }: YCodeBuilderProps = {} as YCo
 
       loadBuilderData();
     }
-  }, [migrationsComplete, builderDataPreloaded, setBuilderDataPreloaded]);
+  }, [hasAccess, migrationsComplete, builderDataPreloaded, setBuilderDataPreloaded]);
 
   // Handle URL-based navigation after data loads
   useEffect(() => {
@@ -2275,6 +2277,11 @@ export default function YCodeBuilder({ children }: YCodeBuilderProps = {} as YCo
   // Check migrations first (BLOCKING) before showing builder
   if (!migrationsComplete) {
     return <MigrationChecker onComplete={() => setMigrationsComplete(true)} />;
+  }
+
+  // After migrations, which may be what assigns the role
+  if (!hasAccess) {
+    return <AccessChecker />;
   }
 
   // Wait for builder data to be preloaded (BLOCKING) - prevents race conditions

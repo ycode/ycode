@@ -2,7 +2,7 @@ import { createServerClient } from '@supabase/ssr';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { getMinRoleForApiRoute } from '@/lib/api-route-roles';
-import { hasMinRole, resolveRole } from '@/lib/roles';
+import { extractRoleFromUser, hasMinRole } from '@/lib/roles';
 import { applySecurityHeaders } from '@/lib/security-headers-server';
 import { getSupabaseConfig } from '@/lib/supabase-server';
 import { prefetchYcodePublishedAt } from '@/lib/ycode-html-comment';
@@ -120,8 +120,17 @@ async function verifyApiAuth(request: NextRequest): Promise<NextResponse | null>
     );
   }
 
+  // A session alone is not membership: anyone can sign up while sign-ups are open in Supabase
+  const role = extractRoleFromUser(user);
+  if (!role) {
+    return NextResponse.json(
+      { error: 'No access to this project' },
+      { status: 403 }
+    );
+  }
+
   const minRole = getMinRoleForApiRoute(request.nextUrl.pathname, request.method);
-  if (minRole && !hasMinRole(resolveRole(user.app_metadata?.role as string | undefined), minRole)) {
+  if (minRole && !hasMinRole(role, minRole)) {
     return NextResponse.json(
       { error: 'Insufficient permissions' },
       { status: 403 }
