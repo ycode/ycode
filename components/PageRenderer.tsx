@@ -15,6 +15,7 @@ import { buildCustomFontsCss, buildFontClassesCss, fetchGoogleFontsCss, getCusto
 import type { FontPreload } from '@/lib/font-utils';
 import { findLcpTextFont, getLcpFontPreloads } from '@/lib/font-preload';
 import { buildImageSizes, collectLayerAssetIds, findLcpCandidate, generateImageSrcset, getAssetProxyUrl, getOptimizedImageUrl } from '@/lib/asset-utils';
+import { absolutizeYcodeAssetUrl } from '@/lib/url-utils';
 import { getAllPages } from '@/lib/repositories/pageRepository';
 import { getAllPageFolders } from '@/lib/repositories/pageFolderRepository';
 import { getMapboxAccessToken, getGoogleMapsEmbedApiKey } from '@/lib/map-server';
@@ -720,6 +721,7 @@ export default async function PageRenderer({
           url = asset.content;
         }
         if (url) {
+          url = absolutizeYcodeAssetUrl(url) || url;
           // `filename` lets links to inline-SVG assets build their `/a/` proxy URL.
           resolvedAssetsWithMime[id] = { url, filename: asset.filename, width: asset.width, height: asset.height, mimeType: asset.mime_type };
         }

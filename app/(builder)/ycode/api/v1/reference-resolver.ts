@@ -13,6 +13,7 @@ import { getItemWithValues } from '@/lib/repositories/collectionItemRepository';
 import { getFieldsByCollectionId } from '@/lib/repositories/collectionFieldRepository';
 import { getCollectionById } from '@/lib/repositories/collectionRepository';
 import type { CollectionField } from '@/types';
+import { parseMultiReferenceValue } from '@/lib/collection-utils';
 
 /**
  * Field projections map: path -> Set of allowed field names
@@ -147,17 +148,9 @@ export async function resolveItemReferences(
     } else if (field.type === 'multi_reference' && field.reference_collection_id) {
       // Multi-reference - resolve to array of objects
       try {
-        // Parse the JSON array of item IDs
-        let itemIds: string[] = [];
-        try {
-          itemIds = JSON.parse(value);
-          if (!Array.isArray(itemIds)) {
-            itemIds = [];
-          }
-        } catch {
-          // If not valid JSON, treat as empty array
-          itemIds = [];
-        }
+        // The CMS value may already be parsed into an array by castValue(),
+        // or it may still be a JSON string. Use the shared parser to support both.
+        const itemIds = parseMultiReferenceValue(value);
 
         const resolvedItems: ResolvedItem[] = [];
         const refFields = await getFieldsByCollectionId(field.reference_collection_id, isPublished);

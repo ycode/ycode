@@ -36,6 +36,7 @@ import {
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import Icon from '@/components/ui/icon';
 import Image from 'next/image';
+import stormLogo from '@/lib/apps/storm/logo.webp';
 import { toast } from 'sonner';
 
 import type { AppAuthor, AppCategory } from '@/lib/apps/registry';
@@ -229,6 +230,49 @@ export default function AppsPage() {
   const pathname = usePathname();
   const updateSetting = useSettingsStore((s) => s.updateSetting);
   const getSettingByKey = useSettingsStore((s) => s.getSettingByKey);
+  const saveSettings = useSettingsStore((s) => s.saveSettings);
+  const savedStormEnabled = useSettingsStore((s) => s.settingsByKey.storm_enabled);
+  const savedStormUrl = useSettingsStore((s) => s.settingsByKey.storm_app_url);
+
+  // Storm app settings
+  const [stormEnabled, setStormEnabled] = useState(savedStormEnabled === true);
+  const [stormUrl, setStormUrl] = useState(typeof savedStormUrl === 'string' ? savedStormUrl : '');
+  const [isSavingStorm, setIsSavingStorm] = useState(false);
+
+  useEffect(() => {
+    setStormEnabled(savedStormEnabled === true);
+    setStormUrl(typeof savedStormUrl === 'string' ? savedStormUrl : '');
+  }, [savedStormEnabled, savedStormUrl]);
+
+  const isValidStormUrl = (() => {
+    if (!stormUrl.trim()) return false;
+    try {
+      const parsed = new URL(stormUrl.trim());
+      return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    } catch {
+      return false;
+    }
+  })();
+
+  const handleSaveStormSettings = async () => {
+    if (stormEnabled && !isValidStormUrl) {
+      toast.error('Enter a valid Storm App URL before enabling Storm');
+      return;
+    }
+
+    setIsSavingStorm(true);
+    const saved = await saveSettings({
+      storm_enabled: stormEnabled,
+      storm_app_url: stormUrl.trim(),
+    });
+    setIsSavingStorm(false);
+
+    if (saved) {
+      toast.success('Storm settings saved');
+    } else {
+      toast.error('Failed to save Storm settings');
+    }
+  };
 
   // App list state
   const [apps, setApps] = useState<AppWithStatus[]>([]);
@@ -926,11 +970,25 @@ export default function AppsPage() {
   // =========================================================================
 
   // Derived data
-  const connectedApps = apps.filter((app) => app.connected);
+  const stormApp: AppWithStatus = {
+    id: 'storm',
+    name: 'Storm',
+    description: 'Run an automated network load stresser',
+    logo: stormLogo,
+    categories: ['popular', 'other'],
+    implemented: true,
+    connected: stormEnabled,
+    author: { name: 'Chris' },
+  };
+  const connectedApps = [
+    ...apps.filter((app) => app.connected),
+    ...(stormEnabled ? [stormApp] : []),
+  ];
   const connectedIds = new Set(connectedApps.map((app) => app.id));
-  const filteredApps = apps
-    .filter((app) => !connectedIds.has(app.id) && app.categories.includes(selectedCategory))
-    .sort((a, b) => Number(b.implemented) - Number(a.implemented));
+  const filteredApps = [
+    ...apps.filter((app) => !connectedIds.has(app.id) && app.categories.includes(selectedCategory)),
+    ...(!stormEnabled && stormApp.categories.includes(selectedCategory) ? [stormApp] : []),
+  ].sort((a, b) => Number(b.implemented) - Number(a.implemented));
 
   if (isLoading) {
     return (
@@ -1098,6 +1156,60 @@ export default function AppsPage() {
                 </>
               );
             })()}
+
+            {selectedAppId === 'storm' && (
+              <>
+                <SheetHeader>
+                  <SheetTitle className="mr-auto">Storm</SheetTitle>
+                  <SheetDescription className="sr-only">
+                    Configure the Storm app shortcut in the Ycode builder.
+                  </SheetDescription>
+                </SheetHeader>
+
+                <div className="mt-6 space-y-6">
+                  <Field>
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="space-y-1">
+                        <FieldLabel htmlFor="storm-enabled">Enable Storm</FieldLabel>
+                        <FieldDescription>
+                          Show Storm in the builder navigation after Forms.
+                        </FieldDescription>
+                      </div>
+                      <Switch
+                        id="storm-enabled"
+                        checked={stormEnabled}
+                        onCheckedChange={setStormEnabled}
+                        aria-label="Enable Storm"
+                      />
+                    </div>
+                  </Field>
+
+                  <Field>
+                    <FieldLabel htmlFor="storm-app-url">Storm App URL</FieldLabel>
+                    <Input
+                      id="storm-app-url"
+                      type="url"
+                      value={stormUrl}
+                      onChange={(e) => setStormUrl(e.target.value)}
+                      placeholder="https://storm.example.com"
+                    />
+                    <FieldDescription>
+                      Public URL of your Storm desktop. HTTPS is recommended. The builder shortcut controls visibility only; protect the Storm service separately.
+                    </FieldDescription>
+                  </Field>
+
+                  <div className="flex justify-end">
+                    <Button
+                      size="sm"
+                      onClick={handleSaveStormSettings}
+                      disabled={isSavingStorm || (stormEnabled && !isValidStormUrl)}
+                    >
+                      {isSavingStorm ? 'Saving...' : 'Save'}
+                    </Button>
+                  </div>
+                </div>
+              </>
+            )}
 
             {selectedAppId === 'airtable' && (
               <AirtableSettings

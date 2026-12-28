@@ -1,4 +1,28 @@
 /**
+ * Resolve the public Ycode application origin used for generated asset URLs.
+ *
+ * This is intentionally separate from getSiteBaseUrl(): that helper may
+ * resolve a target site's canonical/primary domain, while asset proxy routes
+ * always belong to the Ycode application serving the page.
+ */
+export function getYcodeAssetBaseUrl(): string | null {
+  const raw =
+    process.env.NEXT_PUBLIC_APP_URL
+    || process.env.NEXT_PUBLIC_SITE_URL
+    || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : null)
+    || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null);
+  return raw ? raw.replace(/\/$/, '') : null;
+}
+
+/** Absolutize root-relative URLs assigned to Ycode-managed assets. */
+export function absolutizeYcodeAssetUrl(url: string | null | undefined): string | null {
+  if (!url) return url ?? null;
+  if (!url.startsWith('/') || url.startsWith('//')) return url;
+  const baseUrl = getYcodeAssetBaseUrl();
+  return baseUrl ? `${baseUrl}${url}` : url;
+}
+
+/**
  * Resolve the site's base URL from settings and environment.
  *
  * Priority: globalCanonicalUrl > primaryDomainUrl > NEXT_PUBLIC_SITE_URL

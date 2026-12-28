@@ -63,6 +63,18 @@ export async function GET(
         slug: field.key || field.name.toLowerCase().replace(/\s+/g, '-'),
         type: field.type,
         isRequired: field.fillable,
+        // Expose configured choices for Option fields so integrations can
+        // use the same source of truth instead of hardcoding option values.
+        ...(field.type === 'option' && Array.isArray(field.data?.options)
+          ? {
+              options: field.data.options
+                .filter(option => option && typeof option.name === 'string')
+                .map(option => ({
+                  id: option.id,
+                  name: option.name,
+                })),
+            }
+          : {}),
       }));
 
     return NextResponse.json({
