@@ -160,8 +160,9 @@ export default function WelcomePage() {
         const data = await response.json();
 
         // If setup is complete, redirect unauthenticated users to /ycode (login screen)
-        // Logged-in users can still access this page
-        if (data.is_setup_complete && !session) {
+        // Logged-in users can still access this page. The template step comes right
+        // after creating the account, which `session` (read on load) doesn't include.
+        if (data.is_setup_complete && !session && currentStep !== 'template') {
           router.push('/ycode');
           return; // Keep showing loading screen during redirect
         }
@@ -882,23 +883,22 @@ export default function WelcomePage() {
       try {
         // Dynamically import auth store to avoid SSR issues
         const { useAuthStore } = await import('@/stores/useAuthStore');
-        const { signUp } = useAuthStore.getState();
+        const { user: existingUser, signUp, refreshRole } = useAuthStore.getState();
 
-        const result = await signUp(email, password);
+        // The account already exists when a previous attempt failed on the role
+        if (existingUser?.email !== email.trim().toLowerCase()) {
+          const result = await signUp(email, password);
 
-        if (result.error) {
-          setError(result.error);
-          return;
+          if (result.error) {
+            setError(result.error);
+            return;
+          }
         }
 
-        // Assign owner role to the first user
-        const { user: newUser } = useAuthStore.getState();
-        if (newUser?.id) {
-          await fetch('/ycode/api/auth/set-role', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ userId: newUser.id, role: 'owner' }),
-          });
+        // The first user claims the owner role
+        if (await refreshRole() !== 'owner') {
+          setError('Your account was created, but it could not be made the owner. Please try again.');
+          return;
         }
 
         // Complete setup
@@ -1119,6 +1119,17 @@ export default function WelcomePage() {
           </div>
 
           <div className="w-full max-w-xl py-10 animate-in fade-in slide-in-from-bottom-1 duration-700" style={{ animationFillMode: 'both' }}>
+
+            <Alert className="mb-8">
+              <AlertTitle>Recommended: turn off public sign-ups</AlertTitle>
+              <AlertDescription>
+                {isSelfHosted
+                  ? 'Set DISABLE_SIGNUP=true in your Supabase .env file and restart your Docker containers.'
+                  : 'In Supabase, open Authentication → Sign In / Providers and turn off “Allow new users to sign up”.'
+                }
+                {' '}You can still invite people from Settings → Users.
+              </AlertDescription>
+            </Alert>
 
             <TemplateGallery
               startFromScratchHref="/ycode"

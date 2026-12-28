@@ -4,7 +4,8 @@ import type { Knex } from 'knex';
  * Bootstrap user roles in Supabase auth.users.
  *
  * - The earliest-created user (the person who set up the app) becomes 'owner'.
- * - All other users without a role default to 'designer'.
+ * - Invited users without a role become 'designer'.
+ * - Anyone else signed up on their own and gets no role, so no access.
  *
  * Roles are stored in raw_app_meta_data (Supabase's app_metadata),
  * which is only writable via the Admin API or direct SQL.
@@ -23,11 +24,12 @@ export async function up(knex: Knex): Promise<void> {
     AND (raw_app_meta_data->>'role') IS NULL
   `);
 
-  // Set all remaining users without a role to designer
+  // Set the remaining invited users to designer
   await knex.raw(`
     UPDATE auth.users
     SET raw_app_meta_data = raw_app_meta_data || '{"role": "designer"}'::jsonb
     WHERE (raw_app_meta_data->>'role') IS NULL
+      AND invited_at IS NOT NULL
   `);
 }
 

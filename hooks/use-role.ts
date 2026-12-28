@@ -13,7 +13,6 @@
 
 import { useAuthStore } from '@/stores/useAuthStore';
 import {
-  resolveRole,
   canManageMembers,
   canEditStructure,
   canManageSettings,
@@ -23,13 +22,13 @@ import {
 export type { UserRole };
 
 export function useRole() {
-  const role = resolveRole(useAuthStore(state => state.role));
+  const role = useAuthStore(state => state.role);
 
   return {
     role,
     isEditor: role === 'editor',
     canEditStructure: canEditStructure(role),
-    canEditContent: true,
+    canEditContent: role !== null,
     canManageMembers: canManageMembers(role),
     canManageSettings: canManageSettings(role),
   };
