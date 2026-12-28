@@ -6,13 +6,13 @@
 
 import { create } from 'zustand';
 import { createBrowserClient } from '../lib/supabase-browser';
-import { extractRoleFromUser } from '@/lib/roles';
+import { extractRoleFromUser, type UserRole } from '@/lib/roles';
 import type { User, Session } from '@supabase/supabase-js';
 
 interface AuthState {
   user: User | null;
   session: Session | null;
-  role: string | null;
+  role: UserRole | null;
   loading: boolean;
   initialized: boolean;
   error: string | null;
@@ -24,6 +24,7 @@ interface AuthActions {
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
   signOut: () => Promise<void>;
   checkSession: () => Promise<void>;
+  refreshRole: () => Promise<UserRole | null>;
   setError: (error: string | null) => void;
 }
 
@@ -239,6 +240,39 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
     } catch (error) {
       console.error('Failed to check session:', error);
     }
+  },
+
+  /**
+   * Reload the session to pick up the current role. Without one, claims the
+   * owner role, which the server only grants to a project's sole user.
+   */
+  refreshRole: async () => {
+    try {
+      const supabase = await createBrowserClient();
+      const userId = get().user?.id;
+
+      if (!supabase || !userId) return null;
+
+      const reload = async () => {
+        const { data: { user, session } } = await supabase.auth.refreshSession();
+        if (user) set({ user, session, role: extractRoleFromUser(user) });
+      };
+
+      await reload();
+
+      if (!get().role) {
+        const response = await fetch('/ycode/api/auth/set-role', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId, role: 'owner' }),
+        });
+        if (response.ok) await reload();
+      }
+    } catch (error) {
+      console.error('Failed to refresh role:', error);
+    }
+
+    return get().role;
   },
 
   /**

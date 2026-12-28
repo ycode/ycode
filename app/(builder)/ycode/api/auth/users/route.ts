@@ -2,13 +2,13 @@ import { NextRequest } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase-server';
 import { noCache } from '@/lib/api-response';
 import { requireCaller, requireManageMembers } from '@/lib/roles-server';
-import { resolveRole, ASSIGNABLE_ROLES } from '@/lib/roles';
+import { extractRoleFromUser, ASSIGNABLE_ROLES, type UserRole } from '@/lib/roles';
 
 /**
  * GET /ycode/api/auth/users
  *
  * List all users with their status (active or pending invite) and roles.
- * Requires a signed-in user.
+ * Requires a project member.
  */
 export async function GET(request: NextRequest) {
   try {
@@ -35,7 +35,8 @@ export async function GET(request: NextRequest) {
       email: string;
       display_name: string | null;
       avatar_url: string | null;
-      role: string;
+      role: UserRole | null;
+      was_invited: boolean;
       created_at: string;
       last_sign_in_at: string | null;
     }> = [];
@@ -43,21 +44,21 @@ export async function GET(request: NextRequest) {
     const pendingInvites: Array<{
       id: string;
       email: string;
-      role: string;
+      role: UserRole | null;
       invited_at: string;
     }> = [];
 
     for (const user of data.users) {
       const userAny = user as any;
       const metadata = user.user_metadata || userAny.raw_user_meta_data || {};
-      const appMeta = user.app_metadata || userAny.raw_app_meta_data || {};
-      const wasInvited = !!metadata.invited_at;
+      // Set by Supabase; the invited_at in user_metadata can be edited by the user
+      const wasInvited = !!user.invited_at;
       const hasIdentities = user.identities && user.identities.length > 0;
-      const hasSignedIn = user.last_sign_in_at !== null;
+      const hasSignedIn = !!user.last_sign_in_at;
       const emailConfirmed = !!user.email_confirmed_at;
       const isPending = wasInvited && !emailConfirmed && !hasIdentities && !hasSignedIn;
 
-      const userRole = resolveRole(appMeta.role as string);
+      const userRole = extractRoleFromUser(user);
 
       if (!isPending) {
         activeUsers.push({
@@ -66,6 +67,7 @@ export async function GET(request: NextRequest) {
           display_name: metadata.display_name || metadata.full_name || null,
           avatar_url: metadata.avatar_url || null,
           role: userRole,
+          was_invited: wasInvited,
           created_at: user.created_at,
           last_sign_in_at: user.last_sign_in_at || null,
         });
@@ -74,7 +76,7 @@ export async function GET(request: NextRequest) {
           id: user.id,
           email: user.email || '',
           role: userRole,
-          invited_at: metadata.invited_at || user.created_at,
+          invited_at: user.invited_at || user.created_at,
         });
       }
     }

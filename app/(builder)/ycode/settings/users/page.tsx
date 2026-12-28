@@ -30,7 +30,8 @@ interface ActiveUser {
   email: string;
   display_name: string | null;
   avatar_url: string | null;
-  role?: string;
+  role: string | null;
+  was_invited: boolean;
   created_at: string;
   last_sign_in_at: string | null;
 }
@@ -38,7 +39,7 @@ interface ActiveUser {
 interface PendingInvite {
   id: string;
   email: string;
-  role?: string;
+  role?: string | null;
   invited_at: string;
 }
 
@@ -166,13 +167,14 @@ export default function UsersSettingsPage() {
     }
   };
 
-  const handleResendInvite = async (email: string) => {
+  const handleResendInvite = async ({ email, role }: PendingInvite) => {
     try {
       const response = await fetch('/ycode/api/auth/invite', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email,
+          role,
           redirectTo: window.location.origin + '/ycode/accept-invite',
         }),
       });
@@ -182,9 +184,15 @@ export default function UsersSettingsPage() {
       if (response.ok && !result.error) {
         setInviteSuccess(`Invitation resent to ${email}`);
         setTimeout(() => setInviteSuccess(null), 3000);
+      } else {
+        console.error('Failed to resend invite:', result.error);
+        setInviteError(result.error || 'Failed to resend invitation');
+        setTimeout(() => setInviteError(null), 5000);
       }
     } catch (error) {
       console.error('Failed to resend invite:', error);
+      setInviteError('Failed to resend invitation');
+      setTimeout(() => setInviteError(null), 5000);
     }
   };
 
@@ -299,7 +307,7 @@ export default function UsersSettingsPage() {
           <header>
             <FieldLegend>Users</FieldLegend>
             <FieldDescription>
-              Users who have access to this project.
+              Users with an account on this project. &ldquo;Not invited&rdquo; accounts were created directly in Supabase; remove any you don&apos;t recognize.
             </FieldDescription>
           </header>
 
@@ -344,8 +352,9 @@ export default function UsersSettingsPage() {
                       {user.display_name && (
                         <span className="text-xs text-muted-foreground">{user.email}</span>
                       )}
-                      {user.role && (
-                        <span className="text-[10px] text-muted-foreground bg-secondary px-1.5 py-0.5 rounded capitalize">{user.role}</span>
+                      <span className="text-[10px] text-muted-foreground bg-secondary px-1.5 py-0.5 rounded capitalize">{user.role ?? 'No access'}</span>
+                      {!user.was_invited && user.role !== 'owner' && (
+                        <span className="text-[10px] text-muted-foreground bg-secondary px-1.5 py-0.5 rounded">Not invited</span>
                       )}
                     </div>
                     <div className="text-xs text-muted-foreground">
@@ -459,7 +468,7 @@ export default function UsersSettingsPage() {
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
                       <DropdownMenuItem
-                        onClick={() => handleResendInvite(invite.email)}
+                        onClick={() => handleResendInvite(invite)}
                       >
                         Resend invite
                       </DropdownMenuItem>

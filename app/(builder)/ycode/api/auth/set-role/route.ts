@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase-server';
 import { noCache } from '@/lib/api-response';
-import { isSoleAuthUser, requireCaller } from '@/lib/roles-server';
+import { isSoleAuthUser, requireSignedInUser } from '@/lib/roles-server';
 import { ASSIGNABLE_ROLES, ALL_ROLES } from '@/lib/roles';
 
 export const dynamic = 'force-dynamic';
@@ -15,7 +15,7 @@ export const dynamic = 'force-dynamic';
  */
 export async function POST(request: NextRequest) {
   try {
-    const result = await requireCaller();
+    const result = await requireSignedInUser();
     if ('status' in result) return result;
     const caller = result;
 

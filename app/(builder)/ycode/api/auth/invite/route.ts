@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase-server';
 import { noCache } from '@/lib/api-response';
 import { requireManageMembers } from '@/lib/roles-server';
-import { ASSIGNABLE_ROLES } from '@/lib/roles';
+import { ASSIGNABLE_ROLES, DEFAULT_ROLE } from '@/lib/roles';
 
 /**
  * POST /ycode/api/auth/invite
@@ -16,7 +16,7 @@ export async function POST(request: NextRequest) {
     if ('status' in result) return result;
 
     const body = await request.json();
-    const { email, role = 'designer', redirectTo } = body;
+    const { email, role = DEFAULT_ROLE, redirectTo } = body;
 
     if (!email) {
       return noCache({ error: 'Email is required' }, 400);
@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
       return noCache({ error: 'Invalid email format' }, 400);
     }
 
-    const assignRole = ASSIGNABLE_ROLES.includes(role) ? role : 'designer';
+    const assignRole = ASSIGNABLE_ROLES.includes(role) ? role : DEFAULT_ROLE;
 
     const client = await getSupabaseAdmin();
     if (!client) {
@@ -47,9 +47,17 @@ export async function POST(request: NextRequest) {
     }
 
     if (data.user) {
-      await client.auth.admin.updateUserById(data.user.id, {
+      const { error: roleError } = await client.auth.admin.updateUserById(data.user.id, {
         app_metadata: { role: assignRole },
       });
+
+      if (roleError) {
+        console.error('[invite] Error assigning role:', roleError);
+        return noCache(
+          { error: 'The invitation was sent, but the role could not be saved. Please send it again.' },
+          500
+        );
+      }
     }
 
     return noCache({
