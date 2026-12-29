@@ -1,16 +1,14 @@
-import AnimationInitializer from '@/components/AnimationInitializer';
 import BodyClassApplier from '@/components/BodyClassApplier';
 import ContentHeightReporter from '@/components/ContentHeightReporter';
 import CustomCodeInjector from '@/components/CustomCodeInjector';
 import LayerRendererPublic from '@/components/LayerRendererPublic';
-import LightboxInitializer from '@/components/LightboxInitializer';
+import { AnimationInitializer, LightboxInitializer, SliderInitializer } from '@/components/lazy-initializers';
 import PasswordForm from '@/components/PasswordForm';
-import SliderInitializer from '@/components/SliderInitializer';
 import YcodeBadge from '@/components/YcodeBadge';
 import { unstable_cache } from 'next/cache';
 import { resolveCustomCodePlaceholders } from '@/lib/resolve-cms-variables';
 import { escapeStyleContent } from '@/lib/escape-html';
-import { generateInitialAnimationCSS, omitUnrenderedHiddenLayers, type HiddenLayerInfo } from '@/lib/animation-utils';
+import { collectKeptHiddenLayerIds, generateInitialAnimationCSS, omitUnrenderedHiddenLayers, type HiddenLayerInfo } from '@/lib/animation-utils';
 import { buildCustomFontsCss, buildFontClassesCss, fetchGoogleFontsCss, getCustomFontPreloads, getGoogleFontLinks } from '@/lib/font-utils';
 import type { FontPreload } from '@/lib/font-utils';
 import { findLcpTextFont, getLcpFontPreloads } from '@/lib/font-preload';
@@ -263,14 +261,14 @@ function stripSSROnlyData(layers: Layer[], isItemTemplate = false): Layer[] {
     if (stripped._filterConfig?.layerTemplate) {
       stripped._filterConfig = {
         ...stripped._filterConfig,
-        layerTemplate: stripSSROnlyData(stripped._filterConfig.layerTemplate, true),
+        layerTemplate: stripItemTemplate(stripped._filterConfig.layerTemplate, stripped._filterConfig.collectionLayer),
       };
     }
 
     if (stripped._paginationMeta?.layerTemplate) {
       stripped._paginationMeta = {
         ...stripped._paginationMeta,
-        layerTemplate: stripSSROnlyData(stripped._paginationMeta.layerTemplate, true),
+        layerTemplate: stripItemTemplate(stripped._paginationMeta.layerTemplate, stripped._paginationMeta.collectionLayer),
       };
     }
 
@@ -280,6 +278,16 @@ function stripSSROnlyData(layers: Layer[], isItemTemplate = false): Layer[] {
 
     return stripped;
   });
+}
+
+/**
+ * Strip a collection item template, leaving out hidden layers its items never
+ * render. The collection layer is included in the check because its own
+ * interactions (e.g. hovering the card) can reveal a layer in the template.
+ */
+function stripItemTemplate(template: Layer[], collectionLayer?: Omit<Layer, 'children'>): Layer[] {
+  const item = collectionLayer ? [{ ...collectionLayer, children: template } as Layer] : template;
+  return stripSSROnlyData(omitUnrenderedHiddenLayers(template, collectKeptHiddenLayerIds(item)), true);
 }
 
 /**

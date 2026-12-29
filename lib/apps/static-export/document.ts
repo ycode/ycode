@@ -14,7 +14,7 @@ import { mergeGlobalsIntoFieldData } from '@/lib/collection-field-utils'
 import type { FontPreload } from '@/lib/font-utils'
 import { htmlDirFromLang } from '@/lib/html-lang'
 import type { HreflangAlternate } from '@/lib/hreflang-utils'
-import { getEffectiveApplyStyle } from '@/lib/animation-utils'
+import { applyHiddenLayers, getEffectiveApplyStyle } from '@/lib/animation-utils'
 import { buildYcodeHtmlComments } from '@/lib/ycode-html-comment'
 import { escapeStyleContent } from '@/lib/escape-html'
 
@@ -52,7 +52,7 @@ export function renderPageBody(
   if (!layers || layers.length === 0) return ''
 
   const bodyLayer = layers.find((l) => l.id === 'body' || l.name === 'body')
-  const contentLayers = bodyLayer?.children ?? layers
+  const contentLayers = applyHiddenLayers(bodyLayer?.children ?? layers)
 
   // Anchors reference layer IDs; build the lookup once so generateLinkHref
   // can resolve `#section` style anchors anywhere in the page.
@@ -301,7 +301,10 @@ const INTERACTIONS_BOOT_SCRIPT = `
   function setDisplay(target, value) {
     if (!target) return;
     if (value === 'hidden') target.style.display = 'none';
-    else target.style.removeProperty('display');
+    else {
+      target.style.removeProperty('display');
+      target.removeAttribute('data-gsap-hidden');
+    }
   }
 
   function applyOnLoad() {
@@ -733,7 +736,9 @@ export function buildDocument({
     )
   }
 
-  const css = [fontsCss, colorVariablesCss, publishedCss].filter(Boolean).join('\n')
+  // Keeps hidden layers collapsed until the interactions runtime reveals them
+  const hiddenLayersCss = bodyHtml.includes('data-gsap-hidden=') ? '[data-gsap-hidden]{display:none!important}' : ''
+  const css = [fontsCss, colorVariablesCss, publishedCss, hiddenLayersCss].filter(Boolean).join('\n')
   if (css) head.push(`<style>${escapeStyleContent(css)}</style>`)
 
   if (includeSwiper) {

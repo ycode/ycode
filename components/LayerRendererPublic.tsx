@@ -20,7 +20,7 @@ import { getLayerHtmlTag, getClassesString, getText, resolveFieldValue, isTextCo
 import { getMapIframeProps, DEFAULT_MAP_SETTINGS, resolveMarkerColor } from '@/lib/map-utils';
 import { HTML_TO_REACT_ATTRS } from '@/lib/parse-head-html';
 import { SWIPER_CLASS_MAP, SWIPER_DATA_ATTR_MAP, SLIDER_BUTTON_ARIA_LABELS, isSliderChromeButton } from '@/lib/slider-constants';
-import { getSliderPresizeVars } from '@/lib/slider-utils';
+import { getSliderPresizeVars } from '@/lib/slider-responsive';
 import { getDynamicTextContent, getImageUrlFromVariable, getVideoUrlFromVariable, getIframeUrlFromVariable, isFieldVariable, isAssetVariable, isStaticTextVariable, isDynamicTextVariable, getStaticTextContent, getAssetId, resolveDesignStyles } from '@/lib/variable-utils';
 import { applyGridSpanBindings } from '@/lib/grid-span-binding-utils';
 import { getTranslatedAssetId, getTranslatedText } from '@/lib/locale-runtime';
@@ -32,7 +32,7 @@ import { getPaginationLayerKind, paginationTextVariableToTemplate, resolvePagina
 import { mergeGlobalsIntoFieldData, type GlobalFieldMeta } from '@/lib/collection-field-utils';
 import { extractPlainTextFromTiptap, RESTRICTIVE_BLOCK_TAGS } from '@/lib/tiptap-utils';
 import { renderRichText, hasBlockElementsWithInlineVariables, getTextStyleClasses, flattenTiptapParagraphs, type RichTextLinkContext, type RenderComponentBlockFn } from '@/lib/text-format-utils';
-import { combineBgValues, mergeStaticBgVars } from '@/lib/tailwind-class-mapper';
+import { combineBgValues, mergeStaticBgVars } from '@/lib/background-vars';
 import { clsx } from 'clsx';
 import type { HiddenLayerInfo } from '@/lib/animation-utils';
 import { transformLayerIdsForInstance } from '@/lib/resolve-components';

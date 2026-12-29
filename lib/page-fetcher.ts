@@ -50,8 +50,8 @@ import { formatDateFieldsInItemValues } from '@/lib/date-format-utils';
 import { getSettingByKey } from '@/lib/repositories/settingsRepository';
 import { getAllGlobalVariables } from '@/lib/repositories/globalVariableRepository';
 import { parseMultiAssetFieldValue, buildAssetVirtualValues } from '@/lib/multi-asset-utils';
-import { combineBgValues, mergeStaticBgVars } from '@/lib/tailwind-class-mapper';
-import { generateInitialAnimationCSS } from '@/lib/animation-utils';
+import { combineBgValues, mergeStaticBgVars } from '@/lib/background-vars';
+import { applyHiddenLayers, generateInitialAnimationCSS } from '@/lib/animation-utils';
 import { getMapIframeProps, DEFAULT_MAP_SETTINGS } from '@/lib/map-utils';
 import { getMapboxAccessToken, getGoogleMapsEmbedApiKey } from '@/lib/map-server';
 import { getAssetsByIds } from '@/lib/repositories/assetRepository';
@@ -4308,14 +4308,17 @@ export async function renderCollectionItemsToHtml(
           _collectionItemSlug: itemSlug,
         };
 
-        const remapped = remapLayerIdsForCollectionItem(clonedLayer, idSuffix);
-        return layerToHtml(remapped, item.id, pages, folders, enrichedSlugs, locale, translations, anchorMap, item.values, undefined, assetMap, undefined, components, undefined, undefined, pageLinkContext);
+        // The whole item is passed so a hidden layer revealed by its own card stays
+        const remapped = applyHiddenLayers([remapLayerIdsForCollectionItem(clonedLayer, idSuffix)]);
+        return remapped
+          .map((layer) => layerToHtml(layer, item.id, pages, folders, enrichedSlugs, locale, translations, anchorMap, item.values, undefined, assetMap, undefined, components, undefined, undefined, pageLinkContext))
+          .join('');
       }
 
       // Fallback: render children and wrap with a generic container. Used
       // when the caller didn't pass the full collection layer (older API
       // contracts). Loses link/action wrappers but keeps content rendering.
-      const itemHtml = resolvedLayers
+      const itemHtml = applyHiddenLayers(resolvedLayers)
         .map((layer) =>
           layerToHtml(layer, item.id, pages, folders, enrichedSlugs, locale, translations, anchorMap, item.values, undefined, assetMap, undefined, components, undefined, undefined, pageLinkContext)
         )
@@ -5704,9 +5707,9 @@ export function layerToHtml(
           } else {
             return '';
           }
-          const withAssets = assetMap
-            ? resolved.map(l => resolveLayerAssets(l, assetMap))
-            : resolved;
+          const withAssets = applyHiddenLayers(
+            assetMap ? resolved.map(l => resolveLayerAssets(l, assetMap)) : resolved
+          );
           // Generate initial animation CSS for embedded component layers
           const { css: rtcAnimCSS } = generateInitialAnimationCSS(withAssets);
           const rtcStyleTag = rtcAnimCSS ? `<style>${rtcAnimCSS}</style>` : '';

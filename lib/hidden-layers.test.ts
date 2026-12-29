@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateInitialAnimationCSS, omitUnrenderedHiddenLayers } from '@/lib/animation-utils';
+
 import type { Layer } from '@/types';
 
 const layer = (id: string, extra: Partial<Layer> = {}): Layer => ({ id, name: 'div', classes: '', ...extra }) as Layer;
@@ -40,4 +41,16 @@ test('does not change the layers it is given', () => {
   const layers = [layer('a', { children: [layer('b', { settings: { hidden: true } })] })];
   remainingIds(layers);
   assert.equal(layers[0].children?.length, 1);
+});
+
+test('keeps a hidden collection list whose items reveal themselves', () => {
+  const item = layer('list-item-1', {
+    settings: { hidden: true },
+    interactions: [{
+      id: 'i', trigger: 'load', timeline: { breakpoints: ['desktop'] },
+      tweens: [{ id: 't', layer_id: 'list-item-1', from: {}, to: { display: 'visible' } }],
+    }],
+  } as unknown as Partial<Layer>);
+  const fragment = layer('list-fragment', { name: '_fragment', settings: { hidden: true }, children: [item] });
+  assert.deepEqual(remainingIds([fragment]), ['list-fragment', 'list-item-1']);
 });
