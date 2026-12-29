@@ -31,10 +31,19 @@ function parseAttributes(attrString: string): Record<string, string> {
   return attrs;
 }
 
-function toReactAttrs(attrs: Record<string, string>): Record<string, string> {
-  const result: Record<string, string> = {};
+/** Attributes that are on whenever present, whatever their value. */
+const BOOLEAN_HEAD_ATTRS = new Set(['async', 'defer', 'nomodule', 'disabled']);
+
+/** React drops boolean attributes given as `''`, which is how `<script async>` parses. */
+function toReactAttrs(attrs: Record<string, string>): Record<string, string | boolean> {
+  const result: Record<string, string | boolean> = {};
   for (const [key, value] of Object.entries(attrs)) {
-    result[HTML_TO_REACT_ATTRS[key.toLowerCase()] || key] = value;
+    const name = key.toLowerCase();
+    if (BOOLEAN_HEAD_ATTRS.has(name)) {
+      result[HTML_TO_REACT_ATTRS[name] || name] = true;
+    } else {
+      result[HTML_TO_REACT_ATTRS[name] || key] = value;
+    }
   }
   return result;
 }

@@ -14,7 +14,7 @@ import { getLayerHtmlTag, getClassesString, getText, resolveFieldValue, isTextEd
 import { getMapIframeProps, DEFAULT_MAP_SETTINGS, resolveMarkerColor } from '@/lib/map-utils';
 import { HTML_TO_REACT_ATTRS } from '@/lib/parse-head-html';
 import { SWIPER_CLASS_MAP, SWIPER_DATA_ATTR_MAP, SLIDER_BUTTON_ARIA_LABELS, isSliderChromeButton } from '@/lib/slider-constants';
-import { getSliderPresizeVars } from '@/lib/slider-utils';
+import { getSliderPresizeVars } from '@/lib/slider-responsive';
 import { useCanvasSlider } from '@/hooks/use-canvas-slider';
 import { resolveFieldFromSources } from '@/lib/cms-variables-utils';
 import { getDynamicTextContent, getImageUrlFromVariable, getVideoUrlFromVariable, getIframeUrlFromVariable, isFieldVariable, isAssetVariable, isStaticTextVariable, isDynamicTextVariable, getAssetId, getStaticTextContent, createAssetVariable, createDynamicTextVariable, resolveDesignStyles, getEffectiveHidden, getEffectiveId } from '@/lib/variable-utils';
@@ -25,7 +25,7 @@ import { DEFAULT_ASSETS, ASSET_CATEGORIES, isAssetOfType } from '@/lib/asset-uti
 import { parseMultiAssetFieldValue, buildAssetVirtualValues } from '@/lib/multi-asset-utils';
 import { parseMultiReferenceValue, resolveReferenceFieldsSync } from '@/lib/collection-utils';
 import { MULTI_ASSET_COLLECTION_ID, buildGlobalsMetaMap, buildGlobalsValueMap, mergeGlobalsIntoFieldData } from '@/lib/collection-field-utils';
-import { buildImageSizes, generateImageSrcset, getOptimizedImageUrl, getSvgAspectRatioStyle, parseImageDimension } from '@/lib/asset-utils';
+import { generateImageSrcset, getLayerImageSizes, getOptimizedImageUrl, getSvgAspectRatioStyle, parseImageDimension } from '@/lib/asset-utils';
 import { useEditorStore } from '@/stores/useEditorStore';
 import { toast } from 'sonner';
 import { resolveInlineVariablesFromData } from '@/lib/inline-variables';
@@ -43,7 +43,7 @@ import { useAssetsStore } from '@/stores/useAssetsStore';
 import { useColorVariablesStore } from '@/stores/useColorVariablesStore';
 import { useGlobalsStore } from '@/stores/useGlobalsStore';
 import { ShimmerSkeleton } from '@/components/ui/shimmer-skeleton';
-import { combineBgValues, mergeStaticBgVars } from '@/lib/tailwind-class-mapper';
+import { combineBgValues, mergeStaticBgVars } from '@/lib/background-vars';
 import { clsx } from 'clsx';
 import PaginatedCollection from '@/components/PaginatedCollection';
 import LoadMoreCollection from '@/components/LoadMoreCollection';
@@ -2598,10 +2598,9 @@ const LayerItemImpl: React.FC<{
       // intrinsic pixel width, emit a media-aware sizes string so browsers
       // download a more appropriately sized variant on desktop. Falls back
       // to `100vw` when width is unknown.
-      const explicitSizes = (layer.attributes?.sizes as string | undefined)?.trim();
       const intrinsicWidth = parseImageDimension(imgWidth);
       const intrinsicHeight = parseImageDimension(imgHeight);
-      const sizes = explicitSizes || buildImageSizes(intrinsicWidth);
+      const sizes = getLayerImageSizes(layer, intrinsicWidth);
 
       // Pass intrinsic width so srcset descriptors don't exceed the source's
       // natural size (the proxy won't upscale; mismatched descriptors break

@@ -754,6 +754,26 @@ export function buildImageSizes(intrinsicWidth: number | null): string {
   return intrinsicWidth ? `(max-width: 768px) 100vw, ${intrinsicWidth}px` : getImageSizes();
 }
 
+/**
+ * Read an HTML attribute set on a layer. Custom attributes win over the
+ * layer's own, as they do when rendered; names are case-insensitive.
+ */
+function getLayerHtmlAttribute(layer: Layer, name: string): string | undefined {
+  for (const attributes of [layer.settings?.customAttributes, layer.attributes]) {
+    for (const [key, value] of Object.entries(attributes || {})) {
+      if (key.toLowerCase() !== name || typeof value !== 'string') continue;
+      const trimmed = value.trim();
+      if (trimmed) return trimmed;
+    }
+  }
+  return undefined;
+}
+
+/** `sizes` set by the user on an image layer, else one built from its intrinsic width. */
+export function getLayerImageSizes(layer: Layer, intrinsicWidth: number | null): string {
+  return getLayerHtmlAttribute(layer, 'sizes') || buildImageSizes(intrinsicWidth);
+}
+
 // Semantic layer names whose descendant images are almost never the LCP
 // (logos, menus, footer marks). Tracked via ancestor walk in
 // `findLcpCandidateLayerId` so we don't accidentally prioritize a header
@@ -887,6 +907,19 @@ export interface LcpCandidate {
   layerId: string;
   /** Asset id of the candidate image, when backed by a static asset variable. */
   assetId?: string;
+  layer: Layer;
+}
+
+/** First image layer in render order with `fetchpriority="high"`. */
+function findHighPriorityImage(layers: Layer[]): Layer | null {
+  for (const layer of layers) {
+    if (layer.name === 'image' && getLayerHtmlAttribute(layer, 'fetchpriority')?.toLowerCase() === 'high') {
+      return layer;
+    }
+    const found = layer.children ? findHighPriorityImage(layer.children) : null;
+    if (found) return found;
+  }
+  return null;
 }
 
 /**
@@ -904,6 +937,10 @@ export interface LcpCandidate {
  *   1. `layer.attributes.width` (parsed as int)
  *   2. Asset record width via `resolvedAssets[assetId]`
  *   3. Unknown — treat as candidate (best effort)
+ *
+ * A `fetchpriority` attribute overrides the guess: an image set to `high` is
+ * always the candidate, and when the guessed image is set to `low` or `auto`
+ * there is none. It does not move on to the next image, which sits even lower.
  *
  * Returns null if no qualifying image exists in the tree.
  */
@@ -952,7 +989,7 @@ export function findLcpCandidate(
         }
 
         if (width === null || width >= minWidth) {
-          return { layerId: layer.id, assetId: assetId || undefined };
+          return { layerId: layer.id, assetId: assetId || undefined, layer };
         }
       }
     }
@@ -967,9 +1004,19 @@ export function findLcpCandidate(
     return null;
   };
 
+  const highPriority = findHighPriorityImage(layers);
+  if (highPriority) {
+    const srcVar = highPriority.variables?.image?.src;
+    const assetId = isAssetVariable(srcVar) ? getAssetId(srcVar) : undefined;
+    return { layerId: highPriority.id, assetId: assetId || undefined, layer: highPriority };
+  }
+
   for (const layer of layers) {
     const found = visit(layer, false);
-    if (found) return found;
+    if (found) {
+      const priority = getLayerHtmlAttribute(found.layer, 'fetchpriority')?.toLowerCase();
+      return priority === 'low' || priority === 'auto' ? null : found;
+    }
   }
 
   return null;

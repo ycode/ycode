@@ -3,6 +3,7 @@
  */
 
 import type { InteractionTween, LayerInteraction, TweenProperties, Layer, Breakpoint, ApplyStyles, TweenPropertyKey } from '@/types';
+import { GSAP_HIDDEN_ATTR } from '@/lib/animation-display';
 import { BREAKPOINTS } from '@/lib/breakpoint-utils';
 
 /**
@@ -594,6 +595,43 @@ export function collectKeptHiddenLayerIds(layers: Layer[]): Set<string> {
 
   traverse(layers);
   return ids;
+}
+
+/**
+ * Remove `settings.hidden` layers (and everything inside them) that are not
+ * rendered, i.e. whose id is not in `renderedIds`. A `_fragment` only copies
+ * the settings of its collection layer; its items decide for themselves.
+ */
+export function omitUnrenderedHiddenLayers(layers: Layer[], renderedIds: Set<string>): Layer[] {
+  return layers
+    .filter((layer) => !layer.settings?.hidden || layer.name === '_fragment' || renderedIds.has(layer.id))
+    .map((layer) => (
+      layer.children
+        ? { ...layer, children: omitUnrenderedHiddenLayers(layer.children, renderedIds) }
+        : layer
+    ));
+}
+
+/**
+ * Apply `settings.hidden` for the HTML string renderer (`layerToHtml`), which
+ * has no page context of its own: drop hidden layers, and collapse the ones
+ * that stay in the HTML with `data-gsap-hidden`.
+ */
+export function applyHiddenLayers(layers: Layer[]): Layer[] {
+  const keptIds = collectKeptHiddenLayerIds(layers);
+
+  const collapse = (layer: Layer): Layer => ({
+    ...layer,
+    ...(keptIds.has(layer.id) ? {
+      settings: {
+        ...layer.settings,
+        customAttributes: { ...layer.settings?.customAttributes, [GSAP_HIDDEN_ATTR]: '' },
+      },
+    } : {}),
+    ...(layer.children ? { children: layer.children.map(collapse) } : {}),
+  });
+
+  return omitUnrenderedHiddenLayers(layers, keptIds).map(collapse);
 }
 
 /**

@@ -13,7 +13,8 @@ import Swiper from 'swiper';
 import type { Layer, SliderSettings } from '@/types';
 import { useEditorStore } from '@/stores/useEditorStore';
 import { DEFAULT_SLIDER_SETTINGS } from '@/lib/slider-constants';
-import { buildCanvasSwiperOptions, applySwiperEasing, maxResponsiveNumber, preserveSlideCssVars } from '@/lib/slider-utils';
+import { maxResponsiveNumber } from '@/lib/slider-responsive';
+import { buildCanvasSwiperOptions, applySwiperEasing, preserveSlideCssVars } from '@/lib/slider-utils';
 
 /**
  * Count the real (non-duplicate) swiper-slide DOM children inside the

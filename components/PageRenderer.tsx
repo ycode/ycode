@@ -1,20 +1,18 @@
-import AnimationInitializer from '@/components/AnimationInitializer';
 import BodyClassApplier from '@/components/BodyClassApplier';
 import ContentHeightReporter from '@/components/ContentHeightReporter';
 import CustomCodeInjector from '@/components/CustomCodeInjector';
 import LayerRendererPublic from '@/components/LayerRendererPublic';
-import LightboxInitializer from '@/components/LightboxInitializer';
+import { AnimationInitializer, LightboxInitializer, SliderInitializer } from '@/components/lazy-initializers';
 import PasswordForm from '@/components/PasswordForm';
-import SliderInitializer from '@/components/SliderInitializer';
 import YcodeBadge from '@/components/YcodeBadge';
 import { unstable_cache } from 'next/cache';
 import { resolveCustomCodePlaceholders } from '@/lib/resolve-cms-variables';
 import { escapeStyleContent } from '@/lib/escape-html';
-import { generateInitialAnimationCSS, type HiddenLayerInfo } from '@/lib/animation-utils';
+import { collectKeptHiddenLayerIds, generateInitialAnimationCSS, omitUnrenderedHiddenLayers, type HiddenLayerInfo } from '@/lib/animation-utils';
 import { buildCustomFontsCss, buildFontClassesCss, fetchGoogleFontsCss, getCustomFontPreloads, getGoogleFontLinks } from '@/lib/font-utils';
 import type { FontPreload } from '@/lib/font-utils';
 import { findLcpTextFont, getLcpFontPreloads } from '@/lib/font-preload';
-import { buildImageSizes, collectLayerAssetIds, findLcpCandidate, generateImageSrcset, getAssetProxyUrl, getOptimizedImageUrl } from '@/lib/asset-utils';
+import { collectLayerAssetIds, findLcpCandidate, generateImageSrcset, getAssetProxyUrl, getLayerImageSizes, getOptimizedImageUrl } from '@/lib/asset-utils';
 import { getAllPages } from '@/lib/repositories/pageRepository';
 import { getAllPageFolders } from '@/lib/repositories/pageFolderRepository';
 import { getMapboxAccessToken, getGoogleMapsEmbedApiKey } from '@/lib/map-server';
@@ -263,14 +261,14 @@ function stripSSROnlyData(layers: Layer[], isItemTemplate = false): Layer[] {
     if (stripped._filterConfig?.layerTemplate) {
       stripped._filterConfig = {
         ...stripped._filterConfig,
-        layerTemplate: stripSSROnlyData(stripped._filterConfig.layerTemplate, true),
+        layerTemplate: stripItemTemplate(stripped._filterConfig.layerTemplate, stripped._filterConfig.collectionLayer),
       };
     }
 
     if (stripped._paginationMeta?.layerTemplate) {
       stripped._paginationMeta = {
         ...stripped._paginationMeta,
-        layerTemplate: stripSSROnlyData(stripped._paginationMeta.layerTemplate, true),
+        layerTemplate: stripItemTemplate(stripped._paginationMeta.layerTemplate, stripped._paginationMeta.collectionLayer),
       };
     }
 
@@ -283,20 +281,29 @@ function stripSSROnlyData(layers: Layer[], isItemTemplate = false): Layer[] {
 }
 
 /**
+ * Strip a collection item template, leaving out hidden layers its items never
+ * render. The collection layer is included in the check because its own
+ * interactions (e.g. hovering the card) can reveal a layer in the template.
+ */
+function stripItemTemplate(template: Layer[], collectionLayer?: Omit<Layer, 'children'>): Layer[] {
+  const item = collectionLayer ? [{ ...collectionLayer, children: template } as Layer] : template;
+  return stripSSROnlyData(omitUnrenderedHiddenLayers(template, collectKeptHiddenLayerIds(item)), true);
+}
+
+/**
  * Extract minimal animation data from the layer tree for AnimationInitializer.
  *
  * Returns a flat list, in tree order, of only the layers the runtime acts on:
- * those with interactions, and `settings.hidden` layers (an interaction may
- * reveal one, and the runtime needs the flag to keep it collapsed across
- * breakpoint resets). AnimationInitializer looks elements up by layer id and
+ * those with interactions, and `settings.hidden` layers kept in the HTML (the
+ * runtime needs the flag to keep them collapsed across breakpoint resets). AnimationInitializer looks elements up by layer id and
  * never uses the hierarchy, so the ancestors in between are dead weight.
  */
-function extractAnimationLayers(layers: Layer[]): Layer[] {
+function extractAnimationLayers(layers: Layer[], renderedHiddenIds: Set<string>): Layer[] {
   const animationLayers: Layer[] = [];
 
   const collect = (layer: Layer) => {
     const hasInteractions = !!layer.interactions?.length;
-    const isHidden = !!layer.settings?.hidden;
+    const isHidden = !!layer.settings?.hidden && renderedHiddenIds.has(layer.id);
 
     if (hasInteractions || isHidden) {
       animationLayers.push({
@@ -606,8 +613,15 @@ export default async function PageRenderer({
   // Strip heavy SSR-only data before crossing the client component boundary.
   // On published pages, all variables are pre-resolved so _collectionItemValues
   // and _layerDataMap are redundant — removing them can cut the payload by 10x+.
-  const childLayers = usePublishedData ? stripSSROnlyData(rawChildLayers) : rawChildLayers;
-  const animationLayers = usePublishedData ? extractAnimationLayers(resolvedLayers) : resolvedLayers;
+  // Hidden layers the renderer would skip are dropped too: they are not in the
+  // HTML, so their content should not be in the page data either.
+  const renderedHiddenIds = new Set(hiddenLayerInfo.map((info) => info.layerId));
+  const childLayers = usePublishedData
+    ? stripSSROnlyData(omitUnrenderedHiddenLayers(rawChildLayers, renderedHiddenIds))
+    : rawChildLayers;
+  const animationLayers = usePublishedData
+    ? extractAnimationLayers(resolvedLayers, renderedHiddenIds)
+    : resolvedLayers;
 
   // Load installed fonts and generate CSS + link URLs
   let fontsCss = '';
@@ -748,7 +762,7 @@ export default async function PageRenderer({
     if (candidateAsset?.url) {
       lcpPreloadSrc = getOptimizedImageUrl(candidateAsset.url, 1920, 85);
       lcpPreloadSrcset = generateImageSrcset(candidateAsset.url, undefined, undefined, candidateAsset.width) || null;
-      lcpPreloadSizes = buildImageSizes(candidateAsset.width || null);
+      lcpPreloadSizes = getLayerImageSizes(lcpCandidate.layer, candidateAsset.width || null);
     }
   }
 
