@@ -25,7 +25,7 @@ import { DEFAULT_ASSETS, ASSET_CATEGORIES, isAssetOfType } from '@/lib/asset-uti
 import { parseMultiAssetFieldValue, buildAssetVirtualValues } from '@/lib/multi-asset-utils';
 import { parseMultiReferenceValue, resolveReferenceFieldsSync } from '@/lib/collection-utils';
 import { MULTI_ASSET_COLLECTION_ID, buildGlobalsMetaMap, buildGlobalsValueMap, mergeGlobalsIntoFieldData } from '@/lib/collection-field-utils';
-import { buildImageSizes, generateImageSrcset, getOptimizedImageUrl, getSvgAspectRatioStyle, parseImageDimension } from '@/lib/asset-utils';
+import { generateImageSrcset, getLayerImageSizes, getOptimizedImageUrl, getSvgAspectRatioStyle, parseImageDimension } from '@/lib/asset-utils';
 import { useEditorStore } from '@/stores/useEditorStore';
 import { toast } from 'sonner';
 import { resolveInlineVariablesFromData } from '@/lib/inline-variables';
@@ -2598,10 +2598,9 @@ const LayerItemImpl: React.FC<{
       // intrinsic pixel width, emit a media-aware sizes string so browsers
       // download a more appropriately sized variant on desktop. Falls back
       // to `100vw` when width is unknown.
-      const explicitSizes = (layer.attributes?.sizes as string | undefined)?.trim();
       const intrinsicWidth = parseImageDimension(imgWidth);
       const intrinsicHeight = parseImageDimension(imgHeight);
-      const sizes = explicitSizes || buildImageSizes(intrinsicWidth);
+      const sizes = getLayerImageSizes(layer, intrinsicWidth);
 
       // Pass intrinsic width so srcset descriptors don't exceed the source's
       // natural size (the proxy won't upscale; mismatched descriptors break

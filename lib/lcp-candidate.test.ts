@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Layer } from '@/types';
-import { findLcpCandidate, getRenderedWidthPx } from '@/lib/asset-utils';
+import { findLcpCandidate, getLayerImageSizes, getRenderedWidthPx } from '@/lib/asset-utils';
 
 function image(id: string, classes: string, extra: Partial<Layer> = {}): Layer {
   return {
@@ -89,4 +89,31 @@ test('findLcpCandidate keeps the intrinsic-width floor for unsized images', () =
   // A small intrinsic asset is still rejected by the existing check.
   const small = { 'asset-avatar': { width: 120, mimeType: 'image/webp', url: 'https://cdn/a.webp' } };
   assert.equal(findLcpCandidate(layers, small), null);
+});
+
+const withAttributes = (id: string, customAttributes: Record<string, string>) =>
+  image(id, 'w-full', { settings: { customAttributes } } as Partial<Layer>);
+
+test('findLcpCandidate preloads nothing when the guessed image opts out', () => {
+  assert.equal(findLcpCandidate([withAttributes('a', { fetchpriority: 'low' }), image('hero', 'w-full')], assets), null);
+  assert.equal(findLcpCandidate([withAttributes('a', { fetchPriority: 'Auto' })], assets), null);
+  assert.equal(findLcpCandidate([image('hero', 'w-full', { attributes: { fetchpriority: 'low' } } as Partial<Layer>)], assets), null);
+});
+
+test('findLcpCandidate prefers an image set to fetchpriority high', () => {
+  const layers = [withAttributes('a', { fetchpriority: 'low' }), div('d', [withAttributes('hero', { fetchpriority: 'high' })])];
+  const found = findLcpCandidate(layers, assets);
+  assert.equal(found?.layerId, 'hero');
+  assert.equal(found?.assetId, 'asset-hero');
+});
+
+test('an opt-out on a later image does not affect the guess', () => {
+  const layers = [image('hero', 'w-full'), withAttributes('a', { fetchpriority: 'low' })];
+  assert.equal(findLcpCandidate(layers, assets)?.layerId, 'hero');
+});
+
+test('getLayerImageSizes uses a custom sizes attribute before the generated one', () => {
+  assert.equal(getLayerImageSizes(withAttributes('a', { sizes: ' 300px ' }), 1600), '300px');
+  assert.equal(getLayerImageSizes(image('b', '', { attributes: { sizes: '50vw' } } as Partial<Layer>), 1600), '50vw');
+  assert.equal(getLayerImageSizes(withAttributes('c', { sizes: '' }), 1600), '(max-width: 768px) 100vw, 1600px');
 });

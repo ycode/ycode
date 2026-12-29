@@ -192,6 +192,10 @@ update_layer_design and in batch_operations update_design operations.
 **Beyond these properties:** CSS the design schema doesn't cover (e.g. pointer-events) can be set
 per-layer with update_layer_settings custom_attributes, e.g. { "style": "pointer-events:none" } for
 decorative overlays that must not block clicks or text selection.
+**Image loading:** the first large image on a page is preloaded. On an image layer, custom_attributes
+{ "fetchpriority": "low" } turns that off, "high" on another image preloads that one instead, and
+"sizes" (e.g. "(max-width: 768px) 100vw, 480px") replaces the generated value when the image is
+displayed much smaller than its file.
 
 ### Rich Text
 

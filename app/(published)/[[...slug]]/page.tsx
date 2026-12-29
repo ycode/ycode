@@ -5,21 +5,20 @@ import { addCacheTag } from '@vercel/functions';
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { getSupabaseAdmin } from '@/lib/supabase-server';
-import { buildRedirectsTag, GLOBAL_SETTINGS_TAG } from '@/lib/cache-tags';
+import { GLOBAL_SETTINGS_TAG } from '@/lib/cache-tags';
 import { buildSlugPath } from '@/lib/page-utils';
 import { generatePageMetadata, fetchGlobalPageSettings } from '@/lib/generate-page-metadata';
 import { generateCachedErrorPageMetadata } from '@/lib/not-found-metadata';
 import { fetchCachedErrorPage, fetchCachedPageForMetadata } from '@/lib/published-page-cache';
-import { fetchPublishedHomepage, fetchPublishedPageWithLayers } from '@/lib/published-page-data';
+import { fetchCachedRedirects, fetchPublishedHomepage, fetchPublishedPageWithLayers } from '@/lib/published-page-data';
 import PageRenderer from '@/components/PageRenderer';
 import PaginationSeoLinks from '@/components/PaginationSeoLinks';
 import PasswordForm from '@/components/PasswordForm';
-import { getSettingByKey } from '@/lib/repositories/settingsRepository';
 import { parseAuthCookie, getPasswordProtection, fetchFoldersForAuth } from '@/lib/page-auth';
 import { getSiteBaseUrl } from '@/lib/url-utils';
 import { getOffCanonicalDynamicRedirect } from '@/lib/hreflang-utils';
 import { matchRedirect } from '@/lib/redirect-utils';
-import type { PageFolder, Translation, Redirect as RedirectType } from '@/types';
+import type { PageFolder, Translation } from '@/types';
 
 // Static by default for performance, dynamic only when pagination is requested
 export const revalidate = false; // Cache indefinitely until publish invalidates
@@ -152,18 +151,6 @@ export async function generateStaticParams() {
   } catch (error) {
     console.error('Failed to generate static params:', error);
     return [{ slug: [] }];
-  }
-}
-
-async function fetchCachedRedirects(): Promise<RedirectType[] | null> {
-  try {
-    return await unstable_cache(
-      async () => getSettingByKey('redirects') as Promise<RedirectType[] | null>,
-      ['data-for-redirects-v2'],
-      { tags: ['all-pages', buildRedirectsTag()], revalidate: false }
-    )();
-  } catch {
-    return null;
   }
 }
 

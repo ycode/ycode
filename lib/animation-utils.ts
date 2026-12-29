@@ -597,6 +597,20 @@ export function collectKeptHiddenLayerIds(layers: Layer[]): Set<string> {
 }
 
 /**
+ * Remove `settings.hidden` layers (and everything inside them) that are not
+ * rendered, i.e. whose id is not in `renderedIds`.
+ */
+export function omitUnrenderedHiddenLayers(layers: Layer[], renderedIds: Set<string>): Layer[] {
+  return layers
+    .filter((layer) => !layer.settings?.hidden || renderedIds.has(layer.id))
+    .map((layer) => (
+      layer.children
+        ? { ...layer, children: omitUnrenderedHiddenLayers(layer.children, renderedIds) }
+        : layer
+    ));
+}
+
+/**
  * Whether a tween's on-load `from` state leaves the element hidden, so the
  * editor should hide it by default and reveal it on selection. Covers explicit
  * `display: hidden` (any trigger) plus toggle triggers (hover/click) whose
