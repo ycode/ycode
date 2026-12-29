@@ -2,9 +2,13 @@ import 'server-only';
 
 import { cache } from 'react';
 import { unstable_cache } from 'next/cache';
+import { buildRedirectsTag } from '@/lib/cache-tags';
 import { fetchHomepageOrThrow, fetchPageByPath, reassemblePageData, splitPageData } from '@/lib/page-fetcher';
+import { matchRedirect } from '@/lib/redirect-utils';
+import { getSettingByKey } from '@/lib/repositories/settingsRepository';
 import { getSupabaseConfig } from '@/lib/supabase-server';
 import type { PageData, PaginationContext } from '@/lib/page-fetcher';
+import type { Redirect } from '@/types';
 
 /**
  * Fetch published page and layers data from database
@@ -92,6 +96,19 @@ export const fetchPublishedHomepage = cache(async () => {
   return reassemblePageData(core, layers || []);
 });
 
+/** The site's redirects, shared by the page render and the 404 boundary. */
+export const fetchCachedRedirects = cache(async (): Promise<Redirect[] | null> => {
+  try {
+    return await unstable_cache(
+      async () => getSettingByKey('redirects') as Promise<Redirect[] | null>,
+      ['data-for-redirects-v2'],
+      { tags: ['all-pages', buildRedirectsTag()], revalidate: false }
+    )();
+  } catch {
+    return null;
+  }
+});
+
 const getPublishedRouteStore = cache((): { slugPath?: string } => ({}));
 
 /**
@@ -104,9 +121,9 @@ export function setPublishedRoute(slugPath: string): void {
 }
 
 /**
- * Whether the route being rendered resolves to a published page, i.e. the page
- * will not call `notFound()`. Uses the page's own lookup, so the two always
- * agree. Resolves to false whenever that is not certain, so the caller falls
+ * Whether the route being rendered resolves to a published page or a redirect,
+ * i.e. the page will not call `notFound()`. Uses the page's own lookups, so the
+ * two always agree. Resolves to false whenever that is not certain, so the caller falls
  * back to rendering the 404.
  */
 export async function isPublishedRouteFound(): Promise<boolean> {
@@ -117,6 +134,9 @@ export async function isPublishedRouteFound(): Promise<boolean> {
   if (slugPath === '') return true;
 
   try {
+    const redirects = await fetchCachedRedirects();
+    if (Array.isArray(redirects) && matchRedirect(`/${slugPath}`, redirects)) return true;
+
     return (await fetchPublishedPageWithLayers(slugPath)) !== null;
   } catch {
     return false;

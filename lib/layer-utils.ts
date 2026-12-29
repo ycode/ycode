@@ -13,7 +13,6 @@ import { getComponentVariantLayers } from '@/lib/component-variant-utils';
 import { resolveFieldFromSources } from '@/lib/cms-variables-utils';
 import { compareDateFilter, isDateFieldType, isDatePreset, parseItemIdList, resolveDateFilterValue } from '@/lib/collection-field-utils';
 import { parseMultiReferenceValue, normalizeBooleanValue } from '@/lib/collection-utils';
-import { getInheritedValue } from '@/lib/tailwind-class-mapper';
 import { layerHasLink, hasLinkInTree, hasRichTextLinks } from '@/lib/link-utils';
 import { HTML_TO_REACT_ATTRS } from '@/lib/parse-head-html';
 
@@ -1720,82 +1719,6 @@ export function sortCollectionItems(
     const comparison = String(aValue).localeCompare(String(bValue));
     return sortOrder === 'asc' ? comparison : -comparison;
   });
-}
-
-/**
- * Layout type derived from layer's design properties
- */
-export type LayoutType = 'columns' | 'rows' | 'grid' | 'hidden' | null;
-
-/**
- * Get the layout type for a layer at a specific breakpoint
- * Takes into account CSS inheritance (desktop → tablet → mobile)
- *
- * @param layer - The layer to check
- * @param breakpoint - The breakpoint to check (default: 'desktop')
- * @returns The layout type ('columns', 'rows', 'grid', 'hidden') or null if not a layout layer
- */
-export function getLayoutTypeForBreakpoint(
-  layer: Layer,
-  breakpoint: Breakpoint = 'desktop'
-): LayoutType {
-  const classes = Array.isArray(layer.classes)
-    ? layer.classes
-    : (layer.classes || '').split(' ').filter(Boolean);
-
-  if (classes.length === 0) {
-    // Fallback to design object if no classes
-    const design = layer.design?.layout;
-    if (!design?.isActive) return null;
-
-    const display = design.display;
-    const flexDirection = design.flexDirection;
-
-    if (display === 'hidden') return 'hidden';
-    if (display === 'grid' || display === 'Grid') return 'grid';
-    if (display === 'flex' || display === 'Flex') {
-      if (flexDirection === 'column' || flexDirection === 'column-reverse') {
-        return 'rows';
-      }
-      return 'columns';
-    }
-    return null;
-  }
-
-  // Use inheritance to get the display value for the breakpoint
-  const { value: displayClass } = getInheritedValue(classes, 'display', breakpoint);
-  const { value: flexDirectionClass } = getInheritedValue(classes, 'flexDirection', breakpoint);
-
-  // getInheritedValue returns full class names like 'flex-col', 'flex-row', 'grid', 'flex'
-  const display = displayClass || '';
-  const flexDirection = flexDirectionClass || '';
-
-  if (display === 'hidden') return 'hidden';
-  if (display === 'grid') return 'grid';
-  if (display === 'flex' || display === 'inline-flex') {
-    // Check for column direction
-    // Tailwind classes: 'flex-col', 'flex-col-reverse'
-    if (flexDirection === 'flex-col' || flexDirection === 'flex-col-reverse') {
-      return 'rows';
-    }
-    // Default flex is row direction (flex-row, flex-row-reverse, or no direction class)
-    return 'columns';
-  }
-
-  return null;
-}
-
-/**
- * Get the display name for a layout type
- */
-export function getLayoutTypeName(layoutType: LayoutType): string | null {
-  switch (layoutType) {
-    case 'columns': return 'Columns';
-    case 'rows': return 'Rows';
-    case 'grid': return 'Grid';
-    case 'hidden': return 'Hidden';
-    default: return null;
-  }
 }
 
 // `getLayerIcon` / `getLayerName` were moved to `lib/layer-display-utils.ts`

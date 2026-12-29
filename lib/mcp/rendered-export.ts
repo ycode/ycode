@@ -6,6 +6,7 @@
  * output matches what publishing would produce.
  */
 
+import { applyHiddenLayers } from '@/lib/animation-utils';
 import { buildAnchorMap, fetchPageByPath, layerToHtml, loadHtmlGlobals, resolveGlobalVariablesInLayers } from '@/lib/page-fetcher';
 import { mergeGlobalsIntoFieldData } from '@/lib/collection-field-utils';
 import { buildDynamicPageUrl, buildSlugPath } from '@/lib/page-utils';
@@ -65,7 +66,7 @@ export async function renderLayerHtml(input: RenderedExportInput): Promise<Rende
   ]);
   if (!data) return { error: `Could not render ${path}${itemSlug ? ` (no item with slug "${itemSlug}"?)` : ''}.` };
 
-  const layers = data.pageLayers.layers || [];
+  const layers = applyHiddenLayers(data.pageLayers.layers || []);
   const found = findRenderedLayers(layers, input.layerId);
   if (found.layers.length === 0) {
     return { error: `Layer "${input.layerId}" is not part of the rendered page (hidden layers and empty Collection Lists render nothing).` };

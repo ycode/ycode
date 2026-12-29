@@ -20,19 +20,19 @@ import { getLayerHtmlTag, getClassesString, getText, resolveFieldValue, isTextCo
 import { getMapIframeProps, DEFAULT_MAP_SETTINGS, resolveMarkerColor } from '@/lib/map-utils';
 import { HTML_TO_REACT_ATTRS } from '@/lib/parse-head-html';
 import { SWIPER_CLASS_MAP, SWIPER_DATA_ATTR_MAP, SLIDER_BUTTON_ARIA_LABELS, isSliderChromeButton } from '@/lib/slider-constants';
-import { getSliderPresizeVars } from '@/lib/slider-utils';
+import { getSliderPresizeVars } from '@/lib/slider-responsive';
 import { getDynamicTextContent, getImageUrlFromVariable, getVideoUrlFromVariable, getIframeUrlFromVariable, isFieldVariable, isAssetVariable, isStaticTextVariable, isDynamicTextVariable, getStaticTextContent, getAssetId, resolveDesignStyles } from '@/lib/variable-utils';
 import { applyGridSpanBindings } from '@/lib/grid-span-binding-utils';
 import { getTranslatedAssetId, getTranslatedText } from '@/lib/locale-runtime';
 import { isValidLinkSettings, generateLinkHref, resolveLinkAttrs, isLinkAtCollectionBoundary, isLinkToCurrentPage, type LinkResolutionContext, type ResolvedAsset } from '@/lib/link-utils';
 import { getFormSubmissionId } from '@/lib/form-notification-utils';
-import { DEFAULT_ASSETS, buildImageSizes, generateImageSrcset, getOptimizedImageUrl, getSvgAspectRatioStyle, parseImageDimension } from '@/lib/asset-utils';
+import { DEFAULT_ASSETS, generateImageSrcset, getLayerImageSizes, getOptimizedImageUrl, getSvgAspectRatioStyle, parseImageDimension } from '@/lib/asset-utils';
 import { resolveInlineVariablesFromData } from '@/lib/inline-variables';
 import { getPaginationLayerKind, paginationTextVariableToTemplate, resolvePaginationTextVariable } from '@/lib/pagination-text-utils';
 import { mergeGlobalsIntoFieldData, type GlobalFieldMeta } from '@/lib/collection-field-utils';
 import { extractPlainTextFromTiptap, RESTRICTIVE_BLOCK_TAGS } from '@/lib/tiptap-utils';
 import { renderRichText, hasBlockElementsWithInlineVariables, getTextStyleClasses, flattenTiptapParagraphs, type RichTextLinkContext, type RenderComponentBlockFn } from '@/lib/text-format-utils';
-import { combineBgValues, mergeStaticBgVars } from '@/lib/tailwind-class-mapper';
+import { combineBgValues, mergeStaticBgVars } from '@/lib/background-vars';
 import { clsx } from 'clsx';
 import type { HiddenLayerInfo } from '@/lib/animation-utils';
 import { transformLayerIdsForInstance } from '@/lib/resolve-components';
@@ -1114,10 +1114,9 @@ const LayerItem: React.FC<{
       // intrinsic pixel width, emit a media-aware sizes string so browsers
       // download a more appropriately sized variant on desktop. Falls back
       // to `100vw` when width is unknown.
-      const explicitSizes = (layer.attributes?.sizes as string | undefined)?.trim();
       const intrinsicWidth = parseImageDimension(imgWidth);
       const intrinsicHeight = parseImageDimension(imgHeight);
-      const sizes = explicitSizes || buildImageSizes(intrinsicWidth);
+      const sizes = getLayerImageSizes(layer, intrinsicWidth);
 
       // Pass intrinsic width so srcset descriptors don't exceed the source's
       // natural size (the proxy won't upscale; mismatched descriptors break
