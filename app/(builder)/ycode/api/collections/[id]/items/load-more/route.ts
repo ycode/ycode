@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase-server';
-import { getItemsByCollectionId } from '@/lib/repositories/collectionItemRepository';
+import { getItemsByIdsInOrder, getOrderedItemIds } from '@/lib/repositories/collectionItemRepository';
 import { getValuesByItemIds } from '@/lib/repositories/collectionItemValueRepository';
 import { getFieldsByCollectionId } from '@/lib/repositories/collectionFieldRepository';
 import { enrichItemsWithCountValues } from '@/lib/repositories/collectionCountRepository';
@@ -8,9 +8,9 @@ import { getAllPages } from '@/lib/repositories/pageRepository';
 import { getAllPageFolders } from '@/lib/repositories/pageFolderRepository';
 import { renderCollectionItemsToHtml, loadTranslationsForLocale } from '@/lib/page-fetcher';
 import { noCache } from '@/lib/api-response';
+import { pageSortedItemIds, shuffleBySeed } from '@/lib/collection-utils';
 import { resolvePublishedForCaller } from '@/lib/roles-server';
-import { fetchAllRows } from '@/lib/supabase-constants';
-import type { Layer, CollectionItem, CollectionItemWithValues } from '@/types';
+import type { Layer, CollectionItemWithValues } from '@/types';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -32,33 +32,6 @@ async function chunkedQuery<T>(
     if (data) results.push(...data);
   }
   return results;
-}
-
-async function getAllItemIdsForCollection(
-  collectionId: string,
-  isPublished: boolean,
-): Promise<string[]> {
-  const client = await getSupabaseAdmin();
-  if (!client) throw new Error('Supabase client not configured');
-
-  // Page past Supabase's 1000-row default cap so collections with more items
-  // report accurate `total` / `hasMore` instead of stalling at the cap.
-  // Match SSR's ordering so any `maxTotal` slice picks the same items.
-  const rows = await fetchAllRows<{ id: string }>((from, to) => {
-    let q = client
-      .from('collection_items')
-      .select('id')
-      .eq('collection_id', collectionId)
-      .eq('is_published', isPublished)
-      .is('deleted_at', null)
-      .order('manual_order', { ascending: true })
-      .order('created_at', { ascending: false })
-      .range(from, to);
-    if (isPublished) q = q.eq('is_publishable', true);
-    return q;
-  });
-
-  return rows.map(r => r.id);
 }
 
 async function getFieldValuesForItems(
@@ -88,16 +61,6 @@ async function getFieldValuesForItems(
   return map;
 }
 
-function reorderItemsById(items: CollectionItem[], idOrder: string[]): CollectionItem[] {
-  const byId = new Map(items.map(item => [item.id, item]));
-  const ordered: CollectionItem[] = [];
-  for (const id of idOrder) {
-    const item = byId.get(id);
-    if (item) ordered.push(item);
-  }
-  return ordered;
-}
-
 /**
  * POST /ycode/api/collections/[id]/items/load-more
  * Returns pre-rendered HTML and the ids of the next page of a collection.
@@ -122,6 +85,7 @@ export async function POST(
       collectionLayer,
       sortBy,
       sortOrder = 'asc',
+      sortSeed,
       published: requestedPublished,
       localeCode,
       collectionLayerClasses,
@@ -144,50 +108,27 @@ export async function POST(
 
     const pageOffset = Math.max(0, isNaN(offset) ? 0 : offset);
     const pageLimit = isNaN(limit) || limit < 1 ? 10 : Math.min(limit, 100);
-    // Leading records the collection's `offset` skips. Applied AFTER the
-    // `maxTotal` cap so it stays consistent with SSR (cap the pool, then skip
-    // the first N). `pageOffset` from the client is relative to the resulting
-    // post-offset window, so the effective offset into the pool is the sum.
+    // Leading records the collection's `offset` skips. `pageOffset` from the
+    // client is relative to the list that starts after them.
     const baseOffsetNum = Math.max(0, isNaN(Number(baseOffset)) ? 0 : Number(baseOffset));
 
-    // Pool of candidate ids: either the explicit list (multi-reference filter)
-    // or every item in the collection. When SSR enforced a `maxTotal` cap
-    // (from `collection.limit` with pagination enabled), clamp the pool so
-    // `hasMore` and offset-based paging stop at the same boundary.
-    let candidateIds = Array.isArray(itemIds) && itemIds.length > 0
-      ? itemIds
-      : await getAllItemIdsForCollection(collectionId, published);
-
-    if (typeof maxTotal === 'number' && maxTotal > 0 && candidateIds.length > maxTotal) {
-      candidateIds = candidateIds.slice(0, maxTotal);
+    // Pool of candidate ids in the collection's default order: every item, or
+    // only the explicit list (multi-reference or static filter). Sorting and
+    // paging work on ids so just one page of items is fetched; sending the whole
+    // pool back in an `.in()` filter overflows the URL on large collections.
+    let sortedIds = await getOrderedItemIds(collectionId, published);
+    if (Array.isArray(itemIds) && itemIds.length > 0) {
+      const allowedIds = new Set(itemIds);
+      sortedIds = sortedIds.filter(id => allowedIds.has(id));
     }
 
-    // The paginated total excludes the offset-skipped leading records.
-    const total = Math.max(0, candidateIds.length - baseOffsetNum);
-    // Effective offset into the (sorted) candidate pool for this page window.
-    const effectiveOffset = baseOffsetNum + pageOffset;
-
-    let pageRawItems: CollectionItem[] = [];
-
-    if (!sortBy || sortBy === 'none' || sortBy === 'manual') {
-      const { items } = await getItemsByCollectionId(collectionId, published, {
-        itemIds: candidateIds,
-        limit: pageLimit,
-        offset: effectiveOffset,
-      });
-      pageRawItems = items;
-    } else if (sortBy === 'random') {
-      // Random sort is unstable across requests; without a seed we can't
-      // reliably page it, so fall back to manual order to avoid duplicates.
-      const { items } = await getItemsByCollectionId(collectionId, published, {
-        itemIds: candidateIds,
-        limit: pageLimit,
-        offset: effectiveOffset,
-      });
-      pageRawItems = items;
-    } else {
-      const sortValueByItem = await getFieldValuesForItems(sortBy, published, candidateIds);
-      const sortedIds = [...candidateIds].sort((a, b) => {
+    // A random sort continues the server render's order through its seed. Pages
+    // cached before seeds existed send none and keep the default order.
+    if (sortBy === 'random' && typeof sortSeed === 'string') {
+      sortedIds = shuffleBySeed(sortedIds, sortSeed, id => id);
+    } else if (sortBy && !['none', 'manual', 'random'].includes(sortBy)) {
+      const sortValueByItem = await getFieldValuesForItems(sortBy, published, sortedIds);
+      sortedIds.sort((a, b) => {
         const aStr = String(sortValueByItem.get(a) || '');
         const bStr = String(sortValueByItem.get(b) || '');
         const aNum = aStr.trim() !== '' ? Number(aStr) : NaN;
@@ -197,14 +138,17 @@ export async function POST(
         }
         return sortOrder === 'desc' ? bStr.localeCompare(aStr) : aStr.localeCompare(bStr);
       });
-      const pageItemIds = sortedIds.slice(effectiveOffset, effectiveOffset + pageLimit);
-      if (pageItemIds.length > 0) {
-        const { items } = await getItemsByCollectionId(collectionId, published, {
-          itemIds: pageItemIds,
-        });
-        pageRawItems = reorderItemsById(items, pageItemIds);
-      }
     }
+
+    // `maxTotal` is the SSR cap (`collection.limit` with pagination enabled), so
+    // `hasMore` and offset-based paging stop at the same boundary.
+    const { pageIds, total } = pageSortedItemIds(sortedIds, {
+      offset: pageOffset,
+      limit: pageLimit,
+      maxTotal: typeof maxTotal === 'number' ? maxTotal : undefined,
+      baseOffset: baseOffsetNum,
+    });
+    const pageRawItems = await getItemsByIdsInOrder(pageIds, published);
 
     const valuesByItem = await getValuesByItemIds(pageRawItems.map(i => i.id), published);
     const items: CollectionItemWithValues[] = pageRawItems.map(item => ({

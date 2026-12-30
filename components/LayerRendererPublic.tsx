@@ -228,6 +228,7 @@ const LayerRendererPublic: React.FC<LayerRendererPublicProps> = ({
               filters={layer._filterConfig!.filters}
               sortBy={layer._filterConfig!.sortBy}
               sortOrder={layer._filterConfig!.sortOrder}
+              sortSeed={layer._filterConfig!.sortSeed}
               sortByInputLayerId={layer._filterConfig!.sortByInputLayerId}
               sortOrderInputLayerId={layer._filterConfig!.sortOrderInputLayerId}
               limit={layer._filterConfig!.limit}

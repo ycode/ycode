@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase-server';
 import { getSettingByKey } from '@/lib/repositories/settingsRepository';
-import { getItemsByCollectionId } from '@/lib/repositories/collectionItemRepository';
+import { getItemsByIdsInOrder, getOrderedItemIds } from '@/lib/repositories/collectionItemRepository';
 import { getValuesByItemIds } from '@/lib/repositories/collectionItemValueRepository';
 import { getFieldsByCollectionId } from '@/lib/repositories/collectionFieldRepository';
 import { enrichItemsWithCountValues } from '@/lib/repositories/collectionCountRepository';
@@ -11,8 +11,8 @@ import { renderCollectionItemsToHtml, loadTranslationsForLocale } from '@/lib/pa
 import { noCache } from '@/lib/api-response';
 import { resolvePublishedForCaller } from '@/lib/roles-server';
 import { compareDateFilter, isDateFieldType, isDatePreset, parseItemIdList, resolveDateFilterValue } from '@/lib/collection-field-utils';
-import { fetchAllRows } from '@/lib/supabase-constants';
-import type { Layer, CollectionItem, CollectionItemWithValues } from '@/types';
+import { createSortSeed, pageSortedItemIds, shuffleBySeed } from '@/lib/collection-utils';
+import type { Layer, CollectionItemWithValues } from '@/types';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -85,31 +85,6 @@ async function chunkedQuery<T>(
     }
   }
   return results;
-}
-
-async function getAllItemIdsForCollection(
-  client: SupabaseClient,
-  collectionId: string,
-  isPublished: boolean,
-): Promise<string[]> {
-  // Page past Supabase/PostgREST's 1000-row default cap; otherwise collections
-  // with >1000 items silently lose their tail from the candidate pool, so valid
-  // items vanish from filtered/load-more results. Match SSR and load-more
-  // ordering so tie-breaks and any `maxTotal` slice select the same items.
-  const rows = await fetchAllRows<{ id: string }>((from, to) => {
-    let q = client
-      .from('collection_items')
-      .select('id')
-      .eq('collection_id', collectionId)
-      .eq('is_published', isPublished)
-      .is('deleted_at', null)
-      .order('manual_order', { ascending: true })
-      .order('created_at', { ascending: false })
-      .range(from, to);
-    if (isPublished) q = q.eq('is_publishable', true);
-    return q;
-  });
-  return rows.map(r => r.id);
 }
 
 async function getIdsMatchingFilter(
@@ -502,20 +477,21 @@ async function resolveCurrentPageFilter(
   return { ...filter, value: '' };
 }
 
+/** IDs of the items matching the filters, in the collection's default order */
 async function getFilteredItemIds(
   collectionId: string,
   isPublished: boolean,
   filterGroups: FilterCondition[][],
   timezone: string,
   pageCollectionItemId?: string,
-): Promise<{ matchingIds: string[]; total: number }> {
+): Promise<string[]> {
   const client = await getSupabaseAdmin();
   if (!client) throw new Error('Supabase client not configured');
 
-  const allItemIds = await getAllItemIdsForCollection(client, collectionId, isPublished);
+  const allItemIds = await getOrderedItemIds(collectionId, isPublished);
 
   if (filterGroups.length === 0) {
-    return { matchingIds: allItemIds, total: allItemIds.length };
+    return allItemIds;
   }
 
   // Each group's conditions are ANDed. Groups are ORed (union).
@@ -555,17 +531,8 @@ async function getFilteredItemIds(
     }
   }
 
-  return { matchingIds: [...unionIds], total: unionIds.size };
-}
-
-function reorderItemsById(items: CollectionItem[], idOrder: string[]): CollectionItem[] {
-  const byId = new Map(items.map(item => [item.id, item]));
-  const ordered: CollectionItem[] = [];
-  for (const id of idOrder) {
-    const item = byId.get(id);
-    if (item) ordered.push(item);
-  }
-  return ordered;
+  // Keep the collection's default order, whichever group matched first
+  return allItemIds.filter(id => unionIds.has(id));
 }
 
 async function getFieldValuesForItems(
@@ -605,6 +572,7 @@ async function getFieldValuesForItems(
  *     Groups are ORed; conditions within a group are ANDed.
  * - sortBy?: string
  * - sortOrder?: 'asc' | 'desc'
+ * - sortSeed?: string (keeps a random sort in the same order across requests)
  * - limit?: number
  * - offset?: number
  * - localeCode?: string
@@ -624,6 +592,7 @@ export async function POST(
       filterGroups = [],
       sortBy,
       sortOrder = 'asc',
+      sortSeed,
       limit,
       offset = 0,
       maxTotal,
@@ -662,7 +631,7 @@ export async function POST(
 
     const timezone = (await getSettingByKey('timezone') as string | null) || 'UTC';
 
-    const { matchingIds, total: filteredTotal } = await getFilteredItemIds(
+    const matchingIds = await getFilteredItemIds(
       collectionId,
       isPublished,
       filterGroups,
@@ -672,58 +641,18 @@ export async function POST(
 
     const pageOffset = Math.max(0, offset || 0);
     // Leading records the collection's `offset` skips before pagination. The
-    // client's `offset` is relative to the post-offset window, so the real
-    // offset into the (capped) matching set is the sum. Applied after the
-    // `maxTotal` cap to mirror SSR (cap the pool, then skip the first N).
+    // client's `offset` is relative to the list that starts after them.
     const baseOffsetNum = Math.max(0, isNaN(Number(baseOffset)) ? 0 : Number(baseOffset));
 
-    // `maxTotal` (the collection's display limit when pagination is enabled)
-    // caps the total just like SSR, so a client-side reconcile reports the same
-    // "Showing X of Y" and stops load_more/paging at the same boundary instead
-    // of exposing the raw filtered count.
-    const cappedTotal = typeof maxTotal === 'number' && maxTotal > 0
-      ? Math.min(filteredTotal, maxTotal)
-      : filteredTotal;
-    // The offset skips leading records, so the paginated total excludes them.
-    const displayTotal = Math.max(0, cappedTotal - baseOffsetNum);
-    const effectiveOffset = baseOffsetNum + pageOffset;
-
-    if (matchingIds.length === 0 || pageOffset >= displayTotal) {
-      return noCache({
-        data: { html: '', total: displayTotal, count: 0, offset: pageOffset, hasMore: false, itemIds: [] },
-      });
-    }
-
-    // Never serve items past the cap: shrink the page window to what's left
-    // below `displayTotal`.
-    const requestedLimit = limit && limit > 0 ? limit : displayTotal;
-    const pageLimit = Math.min(requestedLimit, displayTotal - pageOffset);
-    let pageRawItems: CollectionItem[] = [];
-    let pageItemIds: string[] = [];
-
-    if (!sortBy || sortBy === 'none' || sortBy === 'manual') {
-      // Let DB do ordering and pagination for cheap paths.
-      const { items } = await getItemsByCollectionId(collectionId, isPublished, {
-        itemIds: matchingIds,
-        limit: pageLimit,
-        offset: effectiveOffset,
-      });
-      pageRawItems = items;
-      pageItemIds = items.map(item => item.id);
-    } else if (sortBy === 'random') {
-      const randomizedIds = [...matchingIds].sort(() => Math.random() - 0.5);
-      pageItemIds = randomizedIds.slice(effectiveOffset, effectiveOffset + pageLimit);
-      if (pageItemIds.length > 0) {
-        const { items } = await getItemsByCollectionId(collectionId, isPublished, {
-          itemIds: pageItemIds,
-        });
-        pageRawItems = reorderItemsById(items, pageItemIds);
-      }
-    } else {
-      // For field-based sort, sort IDs using just the sort field values first,
-      // then hydrate only the requested page window.
+    // Sort and page on ids so just one page of items is fetched; sending every
+    // match back in an `.in()` filter overflows the URL on large collections.
+    let sortedIds = matchingIds;
+    if (sortBy === 'random') {
+      const seed = typeof sortSeed === 'string' ? sortSeed : createSortSeed();
+      sortedIds = shuffleBySeed(matchingIds, seed, id => id);
+    } else if (sortBy && sortBy !== 'none' && sortBy !== 'manual') {
       const sortValueByItem = await getFieldValuesForItems(sortBy, isPublished, matchingIds);
-      const sortedIds = [...matchingIds].sort((a, b) => {
+      sortedIds = [...matchingIds].sort((a, b) => {
         const aStr = String(sortValueByItem.get(a) || '');
         const bStr = String(sortValueByItem.get(b) || '');
         const aNum = aStr.trim() !== '' ? Number(aStr) : NaN;
@@ -735,14 +664,26 @@ export async function POST(
           ? bStr.localeCompare(aStr)
           : aStr.localeCompare(bStr);
       });
-      pageItemIds = sortedIds.slice(effectiveOffset, effectiveOffset + pageLimit);
-      if (pageItemIds.length > 0) {
-        const { items } = await getItemsByCollectionId(collectionId, isPublished, {
-          itemIds: pageItemIds,
-        });
-        pageRawItems = reorderItemsById(items, pageItemIds);
-      }
     }
+
+    // `maxTotal` (the collection's display limit when pagination is enabled)
+    // caps the total just like SSR, so a client-side reconcile reports the same
+    // "Showing X of Y" and stops load_more/paging at the same boundary instead
+    // of exposing the raw filtered count.
+    const { pageIds, total: displayTotal } = pageSortedItemIds(sortedIds, {
+      offset: pageOffset,
+      limit: limit > 0 ? Number(limit) : undefined,
+      maxTotal: typeof maxTotal === 'number' ? maxTotal : undefined,
+      baseOffset: baseOffsetNum,
+    });
+
+    if (pageIds.length === 0) {
+      return noCache({
+        data: { html: '', total: displayTotal, count: 0, offset: pageOffset, hasMore: false, itemIds: [] },
+      });
+    }
+
+    const pageRawItems = await getItemsByIdsInOrder(pageIds, isPublished);
 
     const valuesByItem = await getValuesByItemIds(
       pageRawItems.map(i => i.id),

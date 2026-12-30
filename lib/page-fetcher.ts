@@ -20,7 +20,7 @@ import { resolveComponents, applyComponentOverrides } from '@/lib/resolve-compon
 import { createOnDemandComponentList, ensureReferencedComponents } from '@/lib/page-component-loader';
 import { getComponentVariantLayers } from '@/lib/component-variant-utils';
 import { isTiptapDoc, hasBlockElementsWithResolver, hasVariableNode, RESTRICTIVE_BLOCK_TAGS, getRichTextLayout, type RichTextLayout } from '@/lib/tiptap-utils';
-import { castValue, parseMultiReferenceValue, remapLayerIdsForCollectionItem } from '@/lib/collection-utils';
+import { castValue, createSortSeed, parseMultiReferenceValue, remapLayerIdsForCollectionItem, shuffleBySeed } from '@/lib/collection-utils';
 import { isValidUUID } from '@/lib/utils';
 import { DEFAULT_TEXT_STYLES, flattenTiptapParagraphs, getTextStyleClasses } from '@/lib/text-format-utils';
 
@@ -2520,6 +2520,7 @@ async function buildCollectionCache(
         .is('deleted_at', null)
         .order('manual_order', { ascending: true })
         .order('created_at', { ascending: false })
+        .order('id', { ascending: true }) // Same tie-break as `getOrderedItemIds`
         .range(from, to);
       if (isPublished) q = q.eq('is_publishable', true);
       const { data, error } = await q;
@@ -3112,6 +3113,9 @@ export async function resolveCollectionLayers(
             );
           }
 
+          // Load more and filters reuse the seed to continue the same random order
+          const sortSeed = sortBy === 'random' ? createSortSeed() : undefined;
+
           // Sort the FULL filtered set BEFORE capping or paginating. The
           // maxTotal cap and the page slice must operate on already-sorted
           // data; otherwise (for field sorts) the cap is applied in cache
@@ -3121,8 +3125,8 @@ export async function resolveCollectionLayers(
           if (sortBy && sortBy !== 'none') {
             if (sortBy === 'manual') {
               filteredItems.sort((a, b) => a.manual_order - b.manual_order);
-            } else if (sortBy === 'random') {
-              filteredItems.sort(() => Math.random() - 0.5);
+            } else if (sortSeed) {
+              filteredItems = shuffleBySeed(filteredItems, sortSeed, item => item.id);
             } else {
               filteredItems.sort((a, b) => {
                 const aStr = String(a.values[sortBy] || '');
@@ -3300,6 +3304,7 @@ export async function resolveCollectionLayers(
               isPublished,
               sortBy: collectionVariable.sort_by,
               sortOrder: collectionVariable.sort_order,
+              sortSeed,
               maxTotal,
               baseOffset,
             };
@@ -3340,6 +3345,7 @@ export async function resolveCollectionLayers(
               filters: collectionFilters || { groups: [] },
               sortBy: collectionVariable.sort_by,
               sortOrder: collectionVariable.sort_order,
+              sortSeed,
               sortByInputLayerId: collectionVariable.sort_by_inputLayerId,
               sortOrderInputLayerId: collectionVariable.sort_order_inputLayerId,
               limit: isPaginated ? paginationConfig.items_per_page : collectionVariable.limit,

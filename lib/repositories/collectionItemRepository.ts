@@ -1,6 +1,6 @@
 import { getSupabaseAdmin, getTenantIdFromHeaders } from '@/lib/supabase-server';
 import { getKnexClient } from '@/lib/knex-client';
-import { SUPABASE_IN_FILTER_CHUNK_SIZE, SUPABASE_QUERY_LIMIT, SUPABASE_WRITE_BATCH_SIZE } from '@/lib/supabase-constants';
+import { fetchAllRows, SUPABASE_IN_FILTER_CHUNK_SIZE, SUPABASE_QUERY_LIMIT, SUPABASE_WRITE_BATCH_SIZE } from '@/lib/supabase-constants';
 import type { CollectionField, CollectionFieldType, CollectionItem, CollectionItemWithValues } from '@/types';
 import { randomUUID } from 'crypto';
 import { getFieldsByCollectionId } from '@/lib/repositories/collectionFieldRepository';
@@ -26,7 +26,6 @@ export interface QueryFilters {
   search?: string;
   limit?: number;
   offset?: number;
-  itemIds?: string[]; // Filter to specific item IDs (for multi-reference pagination)
 }
 
 /**
@@ -126,19 +125,10 @@ export async function getItemsByCollectionId(
     throw new Error('Supabase client not configured');
   }
 
-  // If itemIds filter is provided, use those directly (for multi-reference fields)
-  // If no items are linked, return early
-  if (filters?.itemIds && filters.itemIds.length === 0) {
-    return { items: [], total: 0 };
-  }
-
   // Search term (matched against the item's values via an embedded inner join).
   const searchTerm = filters?.search && filters.search.trim()
     ? `%${filters.search.trim()}%`
     : null;
-
-  // itemIds filter (bounded list, e.g. multi-reference fields).
-  const filterIds = filters?.itemIds ?? null;
 
   // When searching, filter through an embedded inner join on
   // collection_item_values rather than collecting matching item ids and using
@@ -169,10 +159,6 @@ export async function getItemsByCollectionId(
   if (is_published) {
     countQuery = countQuery.eq('is_publishable', true);
     query = query.eq('is_publishable', true);
-  }
-  if (filterIds !== null) {
-    countQuery = countQuery.in('id', filterIds);
-    query = query.in('id', filterIds);
   }
   if (filters && 'deleted' in filters) {
     if (filters.deleted === false) {
@@ -548,6 +534,45 @@ export async function getItemsByIds(ids: string[], isPublished: boolean = false,
     }
     return allItems;
   }
+}
+
+/**
+ * Batch fetch items by IDs, returned in the order of `ids`. Missing items are skipped.
+ */
+export async function getItemsByIdsInOrder(ids: string[], isPublished: boolean = false, tenantId?: string): Promise<CollectionItem[]> {
+  const items = await getItemsByIds(ids, isPublished, tenantId);
+  const byId = new Map(items.map(item => [item.id, item]));
+  return ids.flatMap(id => byId.get(id) ?? []);
+}
+
+/**
+ * Get the IDs of every item in a collection in its default order (manual order,
+ * newest first, then ID), past the 1000-row cap. Published reads skip unpublishable items.
+ */
+export async function getOrderedItemIds(collectionId: string, isPublished: boolean = false, tenantId?: string): Promise<string[]> {
+  const client = await getSupabaseAdmin(tenantId);
+
+  if (!client) {
+    throw new Error('Supabase client not configured');
+  }
+
+  const rows = await fetchAllRows<{ id: string }>((from, to) => {
+    let query = client
+      .from('collection_items')
+      .select('id')
+      .eq('collection_id', collectionId)
+      .eq('is_published', isPublished)
+      .is('deleted_at', null)
+      .order('manual_order', { ascending: true })
+      .order('created_at', { ascending: false })
+      // Imported items often share both; without a tie-break, pages can repeat or skip them
+      .order('id', { ascending: true })
+      .range(from, to);
+    if (isPublished) query = query.eq('is_publishable', true);
+    return query;
+  });
+
+  return rows.map(row => row.id);
 }
 
 /**
