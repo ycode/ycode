@@ -543,6 +543,8 @@ export interface Layer {
     filters: ConditionalVisibility;
     sortBy?: string;
     sortOrder?: 'asc' | 'desc';
+    /** Seed of a random sort, so client requests continue the server's order */
+    sortSeed?: string;
     sortByInputLayerId?: string;
     sortOrderInputLayerId?: string;
     limit?: number;
@@ -1583,6 +1585,8 @@ export interface CollectionPaginationMeta {
   // paging will return overlapping (duplicate) items.
   sortBy?: string;
   sortOrder?: 'asc' | 'desc';
+  /** Seed of a random sort, so load more continues the server's order */
+  sortSeed?: string;
   // Optional cap from `collectionVariable.limit` when pagination is enabled.
   // Treated as a max total: clamps `totalItems` and stops `load_more` once
   // reached, even if the underlying collection has more matching rows.

@@ -15,6 +15,7 @@ interface FilterableCollectionProps {
   filters: ConditionalVisibility;
   sortBy?: string;
   sortOrder?: 'asc' | 'desc';
+  sortSeed?: string;
   sortByInputLayerId?: string;
   sortOrderInputLayerId?: string;
   limit?: number;
@@ -103,6 +104,7 @@ export default function FilterableCollection({
   filters,
   sortBy,
   sortOrder,
+  sortSeed,
   sortByInputLayerId,
   sortOrderInputLayerId,
   limit,
@@ -756,6 +758,7 @@ export default function FilterableCollection({
         filterGroups,
         sortBy: effectiveSortBy,
         sortOrder: effectiveSortOrder,
+        sortSeed,
         limit,
         offset,
         maxTotal,
@@ -821,7 +824,7 @@ export default function FilterableCollection({
           abortRef.current = null;
         }
       });
-  }, [collectionId, collectionLayerId, layerTemplate, effectiveSortBy, effectiveSortOrder, limit, maxTotal, baseOffset, paginationMode, updateEmptyStateElements, injectFilteredHTML, showLoadingSkeleton, removeLoadingSkeleton, collectionLayerClasses, collectionLayerTag, isPublished, isPreview, pageCollectionItemId, pageCollectionSortedItemIds, collectionLayer]);
+  }, [collectionId, collectionLayerId, layerTemplate, effectiveSortBy, effectiveSortOrder, sortSeed, limit, maxTotal, baseOffset, paginationMode, updateEmptyStateElements, injectFilteredHTML, showLoadingSkeleton, removeLoadingSkeleton, collectionLayerClasses, collectionLayerTag, isPublished, isPreview, pageCollectionItemId, pageCollectionSortedItemIds, collectionLayer]);
 
   const fetchFilteredRef = useRef(fetchFiltered);
   useEffect(() => { fetchFilteredRef.current = fetchFiltered; }, [fetchFiltered]);

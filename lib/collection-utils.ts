@@ -436,3 +436,58 @@ export function remapLayerIdsForCollectionItem(layer: Layer, suffix: string): La
 
   return remapLayer(layer);
 }
+
+interface ItemPageWindow {
+  /** Position within the paginated list, after `baseOffset` */
+  offset: number;
+  /** Page size; omit for everything from `offset` on */
+  limit?: number;
+  /** Cap on the whole list, applied before `baseOffset` */
+  maxTotal?: number;
+  /** Leading items the list skips */
+  baseOffset?: number;
+}
+
+/**
+ * Take one page of already sorted item IDs, matching the server render:
+ * cap the list, skip its leading items, then slice the page.
+ * @returns the page's IDs and the total number of items across all pages
+ */
+export function pageSortedItemIds(
+  sortedIds: string[],
+  { offset, limit, maxTotal, baseOffset = 0 }: ItemPageWindow,
+): { pageIds: string[]; total: number } {
+  const capped = maxTotal && maxTotal > 0 ? sortedIds.slice(0, maxTotal) : sortedIds;
+  const available = capped.slice(baseOffset);
+  return {
+    pageIds: available.slice(offset, limit ? offset + limit : undefined),
+    total: available.length,
+  };
+}
+
+/** New seed for `shuffleBySeed` */
+export function createSortSeed(): string {
+  return Math.random().toString(36).slice(2, 10);
+}
+
+/** 32-bit FNV-1a hash with a final mix, so similar inputs spread evenly */
+function hashString(value: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < value.length; i++) {
+    hash = Math.imul(hash ^ value.charCodeAt(i), 0x01000193);
+  }
+  hash = Math.imul(hash ^ (hash >>> 16), 0x85ebca6b);
+  hash = Math.imul(hash ^ (hash >>> 13), 0xc2b2ae35);
+  return (hash ^ (hash >>> 16)) >>> 0;
+}
+
+/**
+ * Shuffle items in an order fixed by the seed. An item's place depends only on
+ * the seed and its ID, so a filtered subset keeps the same relative order.
+ */
+export function shuffleBySeed<T>(items: T[], seed: string, getId: (item: T) => string): T[] {
+  return items
+    .map(item => ({ item, id: getId(item), rank: hashString(`${seed}:${getId(item)}`) }))
+    .sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id))
+    .map(({ item }) => item);
+}
