@@ -1111,7 +1111,7 @@ export const fetchHomepageOrThrow = cache(async function fetchHomepageOrThrow(
   ]);
 
   if (homepageError && homepageError.code !== NO_ROWS_ERROR_CODE) {
-    throw new Error(`Failed to fetch homepage: ${homepageError.message}`);
+    throw new Error(`Failed to fetch homepage: ${homepageError.message}`, { cause: homepageError });
   }
 
   if (localesError) {
