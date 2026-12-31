@@ -6,17 +6,8 @@
 
 import { getSupabaseAdmin } from '@/lib/supabase-server';
 import { normalizeSitemapSettings } from '@/lib/sitemap-settings';
+import { isMissingTableError } from '@/lib/supabase-errors';
 import type { Setting } from '@/types';
-
-// Postgres "undefined_table" — the settings table is briefly absent right after
-// a DB reset and before migrations re-run. Treat it as "no settings" instead of
-// crashing page renders.
-const UNDEFINED_TABLE = '42P01';
-
-/** True when an error indicates the settings table does not exist yet. */
-function isMissingTableError(error: { code?: string } | null): boolean {
-  return error?.code === UNDEFINED_TABLE;
-}
 
 /**
  * Get all settings
@@ -35,6 +26,7 @@ export async function getAllSettings(): Promise<Setting[]> {
     .order('key', { ascending: true });
 
   if (error) {
+    // The table is absent before setup and right after a DB reset
     if (isMissingTableError(error)) {
       return [];
     }
