@@ -6,6 +6,7 @@ import { buildRedirectsTag } from '@/lib/cache-tags';
 import { fetchHomepageOrThrow, fetchPageByPath, reassemblePageData, splitPageData } from '@/lib/page-fetcher';
 import { matchRedirect } from '@/lib/redirect-utils';
 import { getSettingByKey } from '@/lib/repositories/settingsRepository';
+import { isMissingTableError } from '@/lib/supabase-errors';
 import { getSupabaseConfig } from '@/lib/supabase-server';
 import type { PageData, PaginationContext } from '@/lib/page-fetcher';
 import type { Redirect } from '@/types';
@@ -71,29 +72,37 @@ export const fetchPublishedHomepage = cache(async () => {
   const opts = { tags, revalidate: false as const };
   const paginationContext: PaginationContext = { basePath: '/' };
 
-  const [core, layers] = await Promise.all([
-    unstable_cache(
-      async () => {
-        const data = await fetchHomepageOrThrow(true, paginationContext);
-        if (!data) return null;
-        return splitPageData(data as PageData).core;
-      },
-      ['core-/'],
-      opts
-    )(),
-    unstable_cache(
-      async () => {
-        const data = await fetchHomepageOrThrow(true, paginationContext);
-        if (!data) return null;
-        return splitPageData(data as PageData).layers;
-      },
-      ['layers-/'],
-      opts
-    )(),
-  ]);
+  try {
+    const [core, layers] = await Promise.all([
+      unstable_cache(
+        async () => {
+          const data = await fetchHomepageOrThrow(true, paginationContext);
+          if (!data) return null;
+          return splitPageData(data as PageData).core;
+        },
+        ['core-/'],
+        opts
+      )(),
+      unstable_cache(
+        async () => {
+          const data = await fetchHomepageOrThrow(true, paginationContext);
+          if (!data) return null;
+          return splitPageData(data as PageData).layers;
+        },
+        ['layers-/'],
+        opts
+      )(),
+    ]);
 
-  if (!core) return null;
-  return reassemblePageData(core, layers || []);
+    if (!core) return null;
+    return reassemblePageData(core, layers || []);
+  } catch (error) {
+    // Connected but not set up yet: the tables are created by the setup wizard,
+    // which needs a successful build first. Handled outside the cached calls so
+    // the empty result is not stored.
+    if (error instanceof Error && isMissingTableError(error.cause)) return null;
+    throw error;
+  }
 });
 
 /** The site's redirects, shared by the page render and the 404 boundary. */
